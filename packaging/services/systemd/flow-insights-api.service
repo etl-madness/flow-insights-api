@@ -1,0 +1,18 @@
+[Unit]
+Description=ETL Madness Flow Insights API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=flow-insights-api
+Group=flow-insights-api
+EnvironmentFile=-/etc/flow-insights-api/flow-insights-api.env
+ExecStart=/opt/flow-insights-api/bin/flow-insights-api
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

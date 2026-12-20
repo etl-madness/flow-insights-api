@@ -1,0 +1,175 @@
+package config
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/etl-madness/flow-insights-api/internal/tableconfig"
+)
+
+var StartupDSN = "sqlite://:memory:"
+
+type ServerConfig struct {
+	DSN               string
+	ReportingDSN      string
+	ListenAddr        string
+	EnvFilePath       string
+	TablesConfigPath  string
+	PrintDDLDialect   string
+	ServiceName       string
+	Debug             bool
+	JWTSigningKey     string
+	JWTSigningKeyFile string
+	JWTKeyID          string
+	JWTSigningKeys    map[string]string
+	AuthMode          string
+	TLSCertPath       string
+	TLSKeyPath        string
+}
+
+func Load(args []string) (*ServerConfig, error) {
+	fs := flag.NewFlagSet("flow-insights-api", flag.ContinueOnError)
+	dsnFlag := fs.String("dsn", "", "Primary/telemetry database connection string (or FLOW_INSIGHTS_DSN)")
+	reportingDSNFlag := fs.String("reporting-dsn", "", "Reporting database connection string (or FLOW_INSIGHTS_REPORTING_DSN)")
+	addrFlag := fs.String("addr", "", "HTTP listen address (default :8081 or FLOW_INSIGHTS_ADDR)")
+	envFileFlag := fs.String("env-file", "", "Environment file path (or FLOW_INSIGHTS_ENV_FILE)")
+	tablesConfigFlag := fs.String("tables-config", "", "Schema/table mapping file (or FLOW_TABLES_CONFIG)")
+	printDDLFlag := fs.String("print-ddl", "", "Print reporting schema DDL for a supported dialect, then exit")
+	serviceNameFlag := fs.String("service-name", "flow-insights-api", "Windows service name")
+	debugFlag := fs.Bool("debug", false, "Enable debug logging")
+	jwtKeyFlag := fs.String("jwt-signing-key", "", "Shared JWT signing key (or FLOW_INSIGHTS_JWT_SIGNING_KEY)")
+	jwtKeyFileFlag := fs.String("jwt-signing-key-file", "", "Shared JWT signing key file (or FLOW_INSIGHTS_JWT_SIGNING_KEY_FILE)")
+	jwtKeyIDFlag := fs.String("jwt-key-id", "", "JWT key ID (or FLOW_INSIGHTS_JWT_KEY_ID)")
+	jwtKeysFlag := fs.String("jwt-signing-keys", "", "JSON JWT key ring (or FLOW_INSIGHTS_JWT_SIGNING_KEYS)")
+	jwtKeysFileFlag := fs.String("jwt-signing-keys-file", "", "JWT key ring JSON file (or FLOW_INSIGHTS_JWT_SIGNING_KEYS_FILE)")
+	authModeFlag := fs.String("auth-mode", "", "Authentication mode: ApiBasic or JWT (or FLOW_INSIGHTS_AUTH_MODE)")
+	tlsCertFlag := fs.String("tls-cert", "", "TLS certificate PEM (or FLOW_INSIGHTS_TLS_CERT)")
+	tlsKeyFlag := fs.String("tls-key", "", "TLS private key PEM (or FLOW_INSIGHTS_TLS_KEY)")
+
+	if err := fs.Parse(args); err != nil {
+		return nil, err
+	}
+
+	envFilePath := strings.TrimSpace(*envFileFlag)
+	if envFilePath == "" {
+		envFilePath = strings.TrimSpace(os.Getenv("FLOW_INSIGHTS_ENV_FILE"))
+	}
+	if envFilePath != "" {
+		if err := LoadEnvFile(envFilePath); err != nil {
+			return nil, fmt.Errorf("failed loading env file %q: %w", envFilePath, err)
+		}
+	}
+
+	dsn := strings.TrimSpace(*dsnFlag)
+	if dsn == "" {
+		dsn = strings.TrimSpace(os.Getenv("FLOW_INSIGHTS_DSN"))
+	}
+	if dsn == "" {
+		dsn = strings.TrimSpace(StartupDSN)
+	}
+
+	reportingDSN := strings.TrimSpace(*reportingDSNFlag)
+	if reportingDSN == "" {
+		reportingDSN = strings.TrimSpace(os.Getenv("FLOW_INSIGHTS_REPORTING_DSN"))
+	}
+
+	listenAddr := strings.TrimSpace(*addrFlag)
+	if listenAddr == "" {
+		listenAddr = strings.TrimSpace(os.Getenv("FLOW_INSIGHTS_ADDR"))
+	}
+	if listenAddr == "" {
+		listenAddr = ":8081"
+	}
+
+	tablesConfigPath := strings.TrimSpace(*tablesConfigFlag)
+	if tablesConfigPath == "" {
+		tablesConfigPath = strings.TrimSpace(os.Getenv("FLOW_TABLES_CONFIG"))
+	}
+	if tablesConfigPath != "" {
+		tableCfg, err := tableconfig.LoadFile(tablesConfigPath)
+		if err != nil {
+			return nil, fmt.Errorf("failed loading table config %q: %w", tablesConfigPath, err)
+		}
+		if err := ApplyTableConfig(tableCfg); err != nil {
+			return nil, fmt.Errorf("invalid table config %q: %w", tablesConfigPath, err)
+		}
+	}
+
+	jwtKey := strings.TrimSpace(*jwtKeyFlag)
+	if jwtKey == "" {
+		jwtKey = strings.TrimSpace(os.Getenv("FLOW_INSIGHTS_JWT_SIGNING_KEY"))
+	}
+	jwtKeyFile := strings.TrimSpace(*jwtKeyFileFlag)
+	if jwtKeyFile == "" {
+		jwtKeyFile = strings.TrimSpace(os.Getenv("FLOW_INSIGHTS_JWT_SIGNING_KEY_FILE"))
+	}
+	jwtKeyID := strings.TrimSpace(*jwtKeyIDFlag)
+	if jwtKeyID == "" {
+		jwtKeyID = strings.TrimSpace(os.Getenv("FLOW_INSIGHTS_JWT_KEY_ID"))
+	}
+	jwtKeysRaw := strings.TrimSpace(*jwtKeysFlag)
+	if jwtKeysRaw == "" {
+		jwtKeysRaw = strings.TrimSpace(os.Getenv("FLOW_INSIGHTS_JWT_SIGNING_KEYS"))
+	}
+	jwtKeysFile := strings.TrimSpace(*jwtKeysFileFlag)
+	if jwtKeysFile == "" {
+		jwtKeysFile = strings.TrimSpace(os.Getenv("FLOW_INSIGHTS_JWT_SIGNING_KEYS_FILE"))
+	}
+	jwtKeys := map[string]string{}
+	if jwtKeysFile != "" {
+		data, err := os.ReadFile(jwtKeysFile)
+		if err != nil {
+			return nil, fmt.Errorf("failed reading JWT signing key ring %q: %w", jwtKeysFile, err)
+		}
+		if err := json.Unmarshal(data, &jwtKeys); err != nil {
+			return nil, fmt.Errorf("invalid JWT signing key ring %q: %w", jwtKeysFile, err)
+		}
+	}
+	if jwtKeysRaw != "" {
+		if err := json.Unmarshal([]byte(jwtKeysRaw), &jwtKeys); err != nil {
+			return nil, fmt.Errorf("invalid FLOW_INSIGHTS_JWT_SIGNING_KEYS: %w", err)
+		}
+	}
+	authMode := strings.TrimSpace(*authModeFlag)
+	if authMode == "" {
+		authMode = strings.TrimSpace(os.Getenv("FLOW_INSIGHTS_AUTH_MODE"))
+	}
+	tlsCert := strings.TrimSpace(*tlsCertFlag)
+	if tlsCert == "" {
+		tlsCert = strings.TrimSpace(os.Getenv("FLOW_INSIGHTS_TLS_CERT"))
+	}
+	tlsKey := strings.TrimSpace(*tlsKeyFlag)
+	if tlsKey == "" {
+		tlsKey = strings.TrimSpace(os.Getenv("FLOW_INSIGHTS_TLS_KEY"))
+	}
+
+	debug := *debugFlag
+	if !debug {
+		debug = strings.EqualFold(strings.TrimSpace(os.Getenv("FLOW_INSIGHTS_DEBUG")), "true")
+	}
+
+	return &ServerConfig{
+		DSN:               dsn,
+		ReportingDSN:      reportingDSN,
+		ListenAddr:        listenAddr,
+		EnvFilePath:       envFilePath,
+		TablesConfigPath:  tablesConfigPath,
+		PrintDDLDialect:   strings.TrimSpace(*printDDLFlag),
+		ServiceName:       strings.TrimSpace(*serviceNameFlag),
+		Debug:             debug,
+		JWTSigningKey:     jwtKey,
+		JWTSigningKeyFile: jwtKeyFile,
+		JWTKeyID:          jwtKeyID,
+		JWTSigningKeys:    jwtKeys,
+		AuthMode:          authMode,
+		TLSCertPath:       tlsCert,
+		TLSKeyPath:        tlsKey,
+	}, nil
+}
+
+func ApplyTableConfig(cfg tableconfig.Config) error {
+	return tableconfig.Apply(cfg)
+}

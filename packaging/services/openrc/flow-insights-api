@@ -1,0 +1,6 @@
+#!/sbin/openrc-run
+name="flow-insights-api"
+command="/opt/flow-insights-api/bin/flow-insights-api"
+command_user="flow-insights-api:flow-insights-api"
+supervisor="supervise-daemon"
+required_dirs="/var/lib/flow-insights-api /var/log/flow-insights-api"

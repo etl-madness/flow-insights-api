@@ -1,0 +1,4 @@
+#!/bin/ksh
+daemon="/opt/flow-insights-api/bin/flow-insights-api"
+. /etc/rc.d/rc.subr
+rc_cmd $1

@@ -1,0 +1,40 @@
+name: "${PKG_NAME}"
+arch: "${NFPM_ARCH}"
+platform: "linux"
+version: "${FLOW_VERSION}"
+release: "${FLOW_RELEASE}"
+section: "net"
+priority: "optional"
+maintainer: "ETL Madness <maintainers@etl-madness.invalid>"
+description: "ETL Madness reporting, monitoring, and dashboard API."
+homepage: "https://github.com/etl-madness/flow-insights-api"
+license: "MIT"
+
+contents:
+  - src: "${STAGE_BIN_DIR}/flow-insights-api"
+    dst: "/opt/flow-insights-api/bin/flow-insights-api"
+    file_info:
+      mode: 0755
+  - src: "${REPO_ROOT}/docs/DEPLOYMENT.md"
+    dst: "/opt/flow-insights-api/share/doc/DEPLOYMENT.md"
+  - src: "${REPO_ROOT}/docs/API.md"
+    dst: "/opt/flow-insights-api/share/doc/API.md"
+  - src: "${REPO_ROOT}/docs/SCHEMA.md"
+    dst: "/opt/flow-insights-api/share/doc/SCHEMA.md"
+  - src: "${REPO_ROOT}/migrations"
+    dst: "/opt/flow-insights-api/share/sql"
+  - src: "${REPO_ROOT}/packaging/services/systemd/flow-insights-api.service"
+    dst: "/usr/lib/systemd/system/flow-insights-api.service"
+  - src: "${REPO_ROOT}/packaging/etc/flow-insights-api/flow-insights-api.env"
+    dst: "/etc/flow-insights-api/flow-insights-api.env"
+    type: "config|noreplace"
+  - src: "${REPO_ROOT}/packaging/etc/profile.d/flow-insights-api.sh"
+    dst: "/etc/profile.d/flow-insights-api.sh"
+  - dst: "/var/lib/flow-insights-api"
+    type: "dir"
+    file_info:
+      mode: 0750
+  - dst: "/var/log/flow-insights-api"
+    type: "dir"
+    file_info:
+      mode: 0750

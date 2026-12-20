@@ -1,0 +1,16 @@
+services:
+  flow-insights-api:
+    build: .
+    ports:
+      - "${FLOW_INSIGHTS_PORT:-8081}:8081"
+    environment:
+      FLOW_INSIGHTS_ADDR: ":8081"
+      FLOW_INSIGHTS_DSN: "${FLOW_INSIGHTS_DSN:-sqlite:///data/flow_insights.db}"
+      FLOW_INSIGHTS_REPORTING_DSN: "${FLOW_INSIGHTS_REPORTING_DSN:-}"
+      FLOW_INSIGHTS_AUTH_MODE: "${FLOW_INSIGHTS_AUTH_MODE:-ApiBasic}"
+      FLOW_TABLES_CONFIG: "${FLOW_TABLES_CONFIG:-}"
+    volumes:
+      - flow_insights_data:/data
+
+volumes:
+  flow_insights_data:

@@ -1,0 +1,6 @@
+#!/bin/sh
+set -e
+getent group flow-insights-api >/dev/null || groupadd --system flow-insights-api
+getent passwd flow-insights-api >/dev/null || useradd --system --gid flow-insights-api --home-dir /var/lib/flow-insights-api --shell /usr/sbin/nologin flow-insights-api
+install -d -o flow-insights-api -g flow-insights-api -m 0750 /var/lib/flow-insights-api /var/log/flow-insights-api
+systemctl daemon-reload >/dev/null 2>&1 || true

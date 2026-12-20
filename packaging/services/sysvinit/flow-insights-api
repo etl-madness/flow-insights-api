@@ -1,0 +1,14 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides: flow-insights-api
+# Required-Start: $network
+# Required-Stop: $network
+# Default-Start: 2 3 4 5
+# Default-Stop: 0 1 6
+### END INIT INFO
+case "$1" in
+  start) su -s /bin/sh -c "/opt/flow-insights-api/bin/flow-insights-api >/var/log/flow-insights-api/service.log 2>&1 &" flow-insights-api ;;
+  stop) pkill -f /opt/flow-insights-api/bin/flow-insights-api || true ;;
+  restart) "$0" stop; "$0" start ;;
+  *) exit 1 ;;
+esac

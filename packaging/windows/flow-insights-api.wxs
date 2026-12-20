@@ -1,0 +1,27 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="ETL Madness Flow Insights API"
+           Manufacturer="ETL Madness"
+           Version="0.1.0"
+           UpgradeCode="{B0E2A8A4-8F14-4F3D-AC63-0C4F72A2A801}">
+    <MajorUpgrade DowngradeErrorMessage="A newer version is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Flow Insights API">
+        <Component Id="MainExecutable" Guid="{F0A0F7AA-CE70-4D77-A1E4-2D4F846123D3}">
+          <File Id="FlowInsightsAPIExe" Source="app\flow-insights-api.exe" KeyPath="yes" />
+          <ServiceInstall Id="FlowInsightsAPIService"
+                          Name="flow-insights-api"
+                          DisplayName="ETL Madness Flow Insights API"
+                          Start="auto"
+                          ErrorControl="normal"
+                          Type="ownProcess" />
+          <ServiceControl Id="FlowInsightsAPIControl"
+                          Name="flow-insights-api"
+                          Start="install"
+                          Stop="both"
+                          Remove="uninstall" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+  </Package>
+</Wix>

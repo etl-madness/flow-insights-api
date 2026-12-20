@@ -1,0 +1,8 @@
+#!/bin/sh
+#
+FREEBSD
+name="flow_insights_api"
+rcvar="flow_insights_api_enable"
+command="/opt/flow-insights-api/bin/flow-insights-api"
+load_rc_config "$name"
+run_rc_command "$1"
