@@ -281,7 +281,7 @@ Install Kerberos:
 sudo pkg install krb5
 ```
 
-Configure `/usr/local/etc/krb5.conf`:
+Configure `/etc/krb5.conf`:
 
 ```ini
 [libdefaults]
@@ -303,12 +303,55 @@ Configure `/usr/local/etc/krb5.conf`:
 Set the service environment:
 
 ```ini
-KRB5_CONFIG=/usr/local/etc/krb5.conf
+KRB5_CONFIG=/etc/krb5.conf
 KRB5CCNAME=FILE:/var/db/flow-insights-api/krb5cc
 AD_REALM=EXAMPLE.COM
 FLOW_INSIGHTS_DSN=sqlserver://sql.example.com:1433?database=PROTO&Authentication=ActiveDirectoryIntegrated&trustServerCertificate=true
 ```
 
+### Setup Unattended via Keytab on FreeBSD (`cron`)
+  A keytab file stores a pre-derived Kerberos key for `SVC_FLOW_INSIGHTS@EXAMPLE.COM` so `kinit -kt` can acquire tickets without prompting for a password. You can create it in one of two ways:
+
+  1. **Directly on FreeBSD using MIT `ktutil` (run as your normal FreeBSD user or `root`; no AD Domain Admin rights needed):**
+     *(Always include `-f` so `ktutil` fetches the exact case-sensitive AES salt from the Active Directory KDC, or add a second `rc4-hmac` entry if AES256 is not enabled on the AD account):*
+
+     ```sh
+     /usr/local/bin/ktutil
+     ```
+
+     Inside the `ktutil:` prompt, run:
+
+     ```text
+     addent -password -p SVC_FLOW_INSIGHTS@EXAMPLE.COM -k 1 -f
+     (enter password for SVC_FLOW_INSIGHTS@EXAMPLE.COM)
+     addent -password -p SVC_FLOW_INSIGHTS@EXAMPLE.COM -k 1 -e rc4-hmac
+     (enter password for SVC_FLOW_INSIGHTS@EXAMPLE.COM)
+     wkt ./EXAMPLE.keytab
+     quit
+     ```
+
+ 2. **Setting Permissions**: Once created, install the keytab with `0640` permissions for the `flow-insights-api` user:
+
+  ```sh
+  sudo install -o root -g flow-insights-api -m 0640 ./EXAMPLE.keytab /usr/local/etc/flow-insights-api/flow-insights.keytab
+  rm -f ./EXAMPLE.keytab
+  ```
+
+### Schedule Automatic 4-Hour Ticket Renewal on FreeBSD (`cron`)
+
+FreeBSD `cron(8)` scans `/etc/cron.d` by default, while `/usr/local/etc/cron.d` is not pre-created by the base OS unless a port creates it. You can either place the drop-in file in `/etc/cron.d/flow-insights-api-krb5` (or create `/usr/local/etc/cron.d` first):
+
+```sh
+# Option 1: Use FreeBSD's base /etc/cron.d directory (exists out of the box)
+
+0 */4 * * * flow-insights-api FLOW_INSIGHTS_ENV_FILE=/usr/local/etc/flow-insights-api/flow-insights-api.env /opt/flow-insights-api/share/services/kerberos/flow-insights-api-krb5-refresh.sh --once >/var/log/flow-insights-api/krb5-refresh.log 2>&1 
+ 
+```
+
+```sh
+sudo chmod 0644 /etc/cron.d/flow-insights-api-krb5
+
+```
 For unattended use, prefer a keytab:
 
 ```ini
@@ -321,7 +364,7 @@ The SQL Server hostname must resolve to a server with a valid SPN:
 MSSQLSvc/sql.example.com:1433
 ```
 
-## 8. Acquire and refresh the Kerberos ticket
+## 8. Acquire and refresh the Kerberos tickets
 
 Password test:
 
@@ -344,7 +387,7 @@ Create `/usr/local/sbin/refresh-flow-insights-kerberos`:
 #!/bin/sh
 set -eu
 
-export KRB5_CONFIG=/usr/local/etc/krb5.conf
+export KRB5_CONFIG=/etc/krb5.conf
 export KRB5CCNAME=FILE:/var/db/flow-insights-api/krb5cc
 
 if ! kinit -R; then

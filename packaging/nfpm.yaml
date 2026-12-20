@@ -25,6 +25,10 @@ contents:
     dst: "/opt/flow-insights-api/share/sql"
   - src: "${REPO_ROOT}/packaging/services/systemd/flow-insights-api.service"
     dst: "/usr/lib/systemd/system/flow-insights-api.service"
+  - src: "${REPO_ROOT}/packaging/services/kerberos/flow-insights-api-krb5-refresh.sh"
+    dst: "/opt/flow-insights-api/share/services/kerberos/flow-insights-api-krb5-refresh.sh"
+    file_info:
+      mode: 0755
   - src: "${REPO_ROOT}/packaging/etc/flow-insights-api/flow-insights-api.env"
     dst: "/etc/flow-insights-api/flow-insights-api.env"
     type: "config|noreplace"
