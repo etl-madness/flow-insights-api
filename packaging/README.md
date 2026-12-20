@@ -37,4 +37,13 @@ PowerShell:
 ```
 
 Build-time table/schema overrides may use `FLOW_EXTRA_LDFLAGS`. Runtime overrides use
-`-tables-config` or `FLOW_TABLES_CONFIG`.
+`-tables-config` or `FLOW_INSIGHTS_TABLES_CONFIG`.
+
+TLS/mTLS environment variables are included in the platform environment templates:
+
+```text
+FLOW_INSIGHTS_TLS_CERT
+FLOW_INSIGHTS_TLS_KEY
+FLOW_INSIGHT_API_TLS_CLIENT_CA
+FLOW_INSIGHT_API_TLS_REQUIRE_CLIENT_CERT=false
+```

@@ -5,6 +5,13 @@
   <key>Label</key><string>com.etlmadness.flow-insights-api</string>
   <key>ProgramArguments</key>
   <array><string>/opt/flow-insights-api/bin/flow-insights-api</string></array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>FLOW_INSIGHTS_TLS_CERT</key><string></string>
+    <key>FLOW_INSIGHTS_TLS_KEY</key><string></string>
+    <key>FLOW_INSIGHT_API_TLS_CLIENT_CA</key><string></string>
+    <key>FLOW_INSIGHT_API_TLS_REQUIRE_CLIENT_CERT</key><string>false</string>
+  </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
 </dict>

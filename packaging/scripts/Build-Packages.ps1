@@ -32,6 +32,10 @@ function Build-Binary([string]$GoOS, [string]$Suffix) {
         $out = Join-Path $DistDir "flow-insights-api-$GoOS-$Arch$Suffix"
         go build -trimpath -ldflags="$ldflags" -o $out ./cmd/flow-insights-api
         if ($LASTEXITCODE -ne 0) { throw "go build failed for $GoOS/$Arch" }
+        if ($GoOS -eq "windows") {
+            $envTemplate = Join-Path $PackagingDir "etc\flow-insights-api\flow-insights-api.env"
+            Copy-Item -LiteralPath $envTemplate -Destination (Join-Path $DistDir "flow-insights-api.env.example") -Force
+        }
     }
     finally {
         Remove-Item Env:CGO_ENABLED -ErrorAction SilentlyContinue

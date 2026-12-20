@@ -676,7 +676,7 @@ FlowAPI pipeline access.
 - API endpoint reference
 - Authentication and reporting-authorization guide
 - Database schema and migration guide
-- `-tables-config` and `FLOW_TABLES_CONFIG` reference
+- `-tables-config` and `FLOW_INSIGHTS_TABLES_CONFIG` reference
 - Service and platform-specific setup documentation
 - Generated or source documentation for man pages and Info files
 - Operational runbook for health, readiness, metrics, logs, and troubleshooting
@@ -900,7 +900,7 @@ The reporting database startup behavior must be explicit:
 The implementation will use the same schema and table override method as `../flow-api`:
 
 - Build-time overrides use Go linker variables for `DefaultSchema` and each `DefaultTable*` variable.
-- Runtime overrides use `-tables-config <path>` or `FLOW_TABLES_CONFIG`.
+- Runtime overrides use `-tables-config <path>` or `FLOW_INSIGHTS_TABLES_CONFIG`.
 - JSON and YAML files overlay omitted values onto build-time defaults.
 - Strict identifier validation rejects invalid schemas and table names before startup.
 - SQLite and MySQL/MariaDB resolve qualified table references using the same dialect rules as FlowAPI.
@@ -930,7 +930,7 @@ Example startup:
 Example environment startup:
 
 ```text
-FLOW_TABLES_CONFIG=/etc/flow-insights-api/tables.json
+FLOW_INSIGHTS_TABLES_CONFIG=/usr/local/etc/flow-insights-api/tables.json
 ```
 
 ### Initial reporting tables

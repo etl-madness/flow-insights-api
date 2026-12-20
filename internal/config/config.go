@@ -13,21 +13,23 @@ import (
 var StartupDSN = "sqlite://:memory:"
 
 type ServerConfig struct {
-	DSN               string
-	ReportingDSN      string
-	ListenAddr        string
-	EnvFilePath       string
-	TablesConfigPath  string
-	PrintDDLDialect   string
-	ServiceName       string
-	Debug             bool
-	JWTSigningKey     string
-	JWTSigningKeyFile string
-	JWTKeyID          string
-	JWTSigningKeys    map[string]string
-	AuthMode          string
-	TLSCertPath       string
-	TLSKeyPath        string
+	DSN                  string
+	ReportingDSN         string
+	ListenAddr           string
+	EnvFilePath          string
+	TablesConfigPath     string
+	PrintDDLDialect      string
+	ServiceName          string
+	Debug                bool
+	JWTSigningKey        string
+	JWTSigningKeyFile    string
+	JWTKeyID             string
+	JWTSigningKeys       map[string]string
+	AuthMode             string
+	TLSCertPath          string
+	TLSKeyPath           string
+	TLSClientCAPath      string
+	TLSRequireClientCert bool
 }
 
 func Load(args []string) (*ServerConfig, error) {
@@ -36,7 +38,7 @@ func Load(args []string) (*ServerConfig, error) {
 	reportingDSNFlag := fs.String("reporting-dsn", "", "Reporting database connection string (or FLOW_INSIGHTS_REPORTING_DSN)")
 	addrFlag := fs.String("addr", "", "HTTP listen address (default :8081 or FLOW_INSIGHTS_ADDR)")
 	envFileFlag := fs.String("env-file", "", "Environment file path (or FLOW_INSIGHTS_ENV_FILE)")
-	tablesConfigFlag := fs.String("tables-config", "", "Schema/table mapping file (or FLOW_TABLES_CONFIG)")
+	tablesConfigFlag := fs.String("tables-config", "", "Schema/table mapping file (or FLOW_INSIGHTS_TABLES_CONFIG)")
 	printDDLFlag := fs.String("print-ddl", "", "Print reporting schema DDL for a supported dialect, then exit")
 	serviceNameFlag := fs.String("service-name", "flow-insights-api", "Windows service name")
 	debugFlag := fs.Bool("debug", false, "Enable debug logging")
@@ -48,6 +50,8 @@ func Load(args []string) (*ServerConfig, error) {
 	authModeFlag := fs.String("auth-mode", "", "Authentication mode: ApiBasic or JWT (or FLOW_INSIGHTS_AUTH_MODE)")
 	tlsCertFlag := fs.String("tls-cert", "", "TLS certificate PEM (or FLOW_INSIGHTS_TLS_CERT)")
 	tlsKeyFlag := fs.String("tls-key", "", "TLS private key PEM (or FLOW_INSIGHTS_TLS_KEY)")
+	tlsClientCAFlag := fs.String("tls-client-ca", "", "TLS client CA PEM bundle (or FLOW_INSIGHT_API_TLS_CLIENT_CA)")
+	tlsRequireClientCertFlag := fs.Bool("tls-require-client-cert", false, "Require verified mTLS client certificates on all routes (or FLOW_INSIGHT_API_TLS_REQUIRE_CLIENT_CERT)")
 
 	if err := fs.Parse(args); err != nil {
 		return nil, err
@@ -86,7 +90,7 @@ func Load(args []string) (*ServerConfig, error) {
 
 	tablesConfigPath := strings.TrimSpace(*tablesConfigFlag)
 	if tablesConfigPath == "" {
-		tablesConfigPath = strings.TrimSpace(os.Getenv("FLOW_TABLES_CONFIG"))
+		tablesConfigPath = strings.TrimSpace(os.Getenv("FLOW_INSIGHTS_TABLES_CONFIG"))
 	}
 	if tablesConfigPath != "" {
 		tableCfg, err := tableconfig.LoadFile(tablesConfigPath)
@@ -145,6 +149,21 @@ func Load(args []string) (*ServerConfig, error) {
 	if tlsKey == "" {
 		tlsKey = strings.TrimSpace(os.Getenv("FLOW_INSIGHTS_TLS_KEY"))
 	}
+	tlsClientCA := strings.TrimSpace(*tlsClientCAFlag)
+	if tlsClientCA == "" {
+		tlsClientCA = strings.TrimSpace(os.Getenv("FLOW_INSIGHT_API_TLS_CLIENT_CA"))
+	}
+	tlsRequireClientCert := *tlsRequireClientCertFlag
+	if !tlsRequireClientCert {
+		rawRequire := strings.TrimSpace(os.Getenv("FLOW_INSIGHT_API_TLS_REQUIRE_CLIENT_CERT"))
+		switch strings.ToLower(rawRequire) {
+		case "true", "1", "yes", "on":
+			tlsRequireClientCert = true
+		}
+	}
+	if tlsRequireClientCert && tlsClientCA == "" {
+		return nil, fmt.Errorf("-tls-require-client-cert (FLOW_INSIGHT_API_TLS_REQUIRE_CLIENT_CERT) requires -tls-client-ca (FLOW_INSIGHT_API_TLS_CLIENT_CA)")
+	}
 
 	debug := *debugFlag
 	if !debug {
@@ -152,21 +171,23 @@ func Load(args []string) (*ServerConfig, error) {
 	}
 
 	return &ServerConfig{
-		DSN:               dsn,
-		ReportingDSN:      reportingDSN,
-		ListenAddr:        listenAddr,
-		EnvFilePath:       envFilePath,
-		TablesConfigPath:  tablesConfigPath,
-		PrintDDLDialect:   strings.TrimSpace(*printDDLFlag),
-		ServiceName:       strings.TrimSpace(*serviceNameFlag),
-		Debug:             debug,
-		JWTSigningKey:     jwtKey,
-		JWTSigningKeyFile: jwtKeyFile,
-		JWTKeyID:          jwtKeyID,
-		JWTSigningKeys:    jwtKeys,
-		AuthMode:          authMode,
-		TLSCertPath:       tlsCert,
-		TLSKeyPath:        tlsKey,
+		DSN:                  dsn,
+		ReportingDSN:         reportingDSN,
+		ListenAddr:           listenAddr,
+		EnvFilePath:          envFilePath,
+		TablesConfigPath:     tablesConfigPath,
+		PrintDDLDialect:      strings.TrimSpace(*printDDLFlag),
+		ServiceName:          strings.TrimSpace(*serviceNameFlag),
+		Debug:                debug,
+		JWTSigningKey:        jwtKey,
+		JWTSigningKeyFile:    jwtKeyFile,
+		JWTKeyID:             jwtKeyID,
+		JWTSigningKeys:       jwtKeys,
+		AuthMode:             authMode,
+		TLSCertPath:          tlsCert,
+		TLSKeyPath:           tlsKey,
+		TLSClientCAPath:      tlsClientCA,
+		TLSRequireClientCert: tlsRequireClientCert,
 	}, nil
 }
 

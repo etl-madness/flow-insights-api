@@ -30,6 +30,10 @@ contents:
     type: "config|noreplace"
   - src: "${REPO_ROOT}/packaging/etc/profile.d/flow-insights-api.sh"
     dst: "/etc/profile.d/flow-insights-api.sh"
+  - dst: "/var/lib/flow-insights-api/tls"
+    type: "dir"
+    file_info:
+      mode: 0750
   - dst: "/var/lib/flow-insights-api"
     type: "dir"
     file_info:
