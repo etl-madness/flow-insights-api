@@ -232,6 +232,10 @@ The default reporting schema is `dbo`. Use the `etl` schema only by providing `-
 the matching build-time linker override. Apply `migrations/sqlserver/001_initial.sql` before enabling
 the reporting database.
 
+For Kerberos, Active Directory-integrated SQL Server connections, Linux, FreeBSD, and Docker setup,
+see [AD Kerberos and Docker deployment](./AD_KERBEROS_DOCKER.md). Kerberos is not required for JWT,
+Basic auth, TLS/mTLS, or SQL Server SQL-login and Azure SQL password authentication.
+
 ## Docker
 
 ```powershell

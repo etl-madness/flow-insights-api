@@ -1,0 +1,70 @@
+services:
+  krb5-sidecar:
+    image: alpine:3.21
+    environment:
+      AD_REALM: "${AD_REALM:-EXAMPLE.COM}"
+      AD_USER: "${AD_USER:-svc_flow_insights}"
+      AD_PASSWORD: "${AD_PASSWORD:-}"
+      KRB5CCNAME: "/krb5cache/krb5cc_1000"
+      KRB5_CONFIG: "/etc/krb5.conf"
+    volumes:
+      - ./docker/krb5.conf:/etc/krb5.conf:ro
+      - krb5_cache:/krb5cache
+      # - ./docker/flow-insights.keytab:/etc/krb5.keytab:ro
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        apk add --no-cache krb5 krb5-libs >/dev/null 2>&1
+        if [ -f /etc/krb5.keytab ]; then
+          kinit -kt /etc/krb5.keytab "$${AD_USER}@$${AD_REALM}"
+        elif [ -n "$${AD_PASSWORD}" ]; then
+          printf '%s\n' "$${AD_PASSWORD}" | kinit "$${AD_USER}@$${AD_REALM}"
+        else
+          klist -s || exit 1
+        fi
+        klist -f
+        while true; do
+          sleep 14400
+          kinit -R >/dev/null 2>&1 ||
+            if [ -f /etc/krb5.keytab ]; then
+              kinit -kt /etc/krb5.keytab "$${AD_USER}@$${AD_REALM}"
+            elif [ -n "$${AD_PASSWORD}" ]; then
+              printf '%s\n' "$${AD_PASSWORD}" | kinit "$${AD_USER}@$${AD_REALM}"
+            else
+              klist -f
+            fi
+        done
+    healthcheck:
+      test: ["CMD-SHELL", "klist -s"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  flow-insights-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      krb5-sidecar:
+        condition: service_healthy
+    ports:
+      - "${FLOW_INSIGHTS_PORT:-8081}:8081"
+    environment:
+      FLOW_INSIGHTS_ADDR: ":8081"
+      FLOW_INSIGHTS_DSN: "${FLOW_INSIGHTS_DSN}"
+      FLOW_INSIGHTS_AUTH_MODE: "${FLOW_INSIGHTS_AUTH_MODE:-JWT}"
+      KRB5CCNAME: "/krb5cache/krb5cc_1000"
+      KRB5_CONFIG: "/etc/krb5.conf"
+      AD_REALM: "${AD_REALM:-EXAMPLE.COM}"
+    volumes:
+      - ./docker/krb5.conf:/etc/krb5.conf:ro
+      - krb5_cache:/krb5cache:ro
+
+volumes:
+  krb5_cache:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "size=16m,mode=1777"

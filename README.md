@@ -40,6 +40,7 @@ configuration.
 
 - [Implementation plan](docs/IMPLEMENTATION_PLAN.md)
 - [Database schema](docs/SCHEMA.md)
+- [AD Kerberos and Docker deployment](docs/AD_KERBEROS_DOCKER.md)
 - [API reference](docs/API.md)
 - [Deployment guide](docs/DEPLOYMENT.md)
 - [Packaging guide](packaging/README.md)

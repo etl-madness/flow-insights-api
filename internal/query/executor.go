@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"os"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -12,9 +14,58 @@ import (
 	_ "github.com/go-sql-driver/mysql"
 	_ "github.com/lib/pq"
 	_ "github.com/microsoft/go-mssqldb"
+	"github.com/microsoft/go-mssqldb/integratedauth"
+	"github.com/microsoft/go-mssqldb/integratedauth/krb5"
+	"github.com/microsoft/go-mssqldb/msdsn"
 	_ "github.com/sijms/go-ora/v2"
 	_ "modernc.org/sqlite"
 )
+
+func init() {
+	configureUnixKerberosSQLServerAuth()
+}
+
+func configureUnixKerberosSQLServerAuth() {
+	if runtime.GOOS == "windows" {
+		return
+	}
+	_ = integratedauth.SetIntegratedAuthenticationProvider("krb5", integratedauth.ProviderFunc(func(cfg msdsn.Config) (integratedauth.IntegratedAuthenticator, error) {
+		normalizeKerberosConfig(&cfg)
+		return krb5.AuthProviderFunc.GetIntegratedAuthenticator(cfg)
+	}))
+	integratedauth.DefaultProviderName = "krb5"
+}
+
+func normalizeKerberosConfig(cfg *msdsn.Config) {
+	if cfg == nil {
+		return
+	}
+	if cfg.Parameters == nil {
+		cfg.Parameters = make(map[string]string)
+	}
+	ccache := strings.TrimSpace(cfg.Parameters["krb5-credcachefile"])
+	if ccache == "" {
+		ccache = strings.TrimSpace(os.Getenv("KRB5CCNAME"))
+	}
+	ccache = strings.TrimPrefix(ccache, "FILE:")
+	if ccache != "" {
+		cfg.Parameters["krb5-credcachefile"] = ccache
+	}
+	keytab := strings.TrimSpace(cfg.Parameters["krb5-keytabfile"])
+	if keytab == "" {
+		keytab = strings.TrimSpace(os.Getenv("KRB5_KTNAME"))
+	}
+	keytab = strings.TrimPrefix(keytab, "FILE:")
+	if keytab != "" {
+		cfg.Parameters["krb5-keytabfile"] = keytab
+	}
+	if strings.TrimSpace(cfg.Parameters["krb5-realm"]) == "" {
+		cfg.Parameters["krb5-realm"] = strings.TrimSpace(os.Getenv("AD_REALM"))
+	}
+	if strings.TrimSpace(cfg.Parameters["krb5-configfile"]) == "" {
+		cfg.Parameters["krb5-configfile"] = strings.TrimSpace(os.Getenv("KRB5_CONFIG"))
+	}
+}
 
 type Column struct {
 	Name string `json:"name"`
