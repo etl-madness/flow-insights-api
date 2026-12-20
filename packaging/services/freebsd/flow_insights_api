@@ -1,8 +1,56 @@
 #!/bin/sh
 #
-FREEBSD
+# PROVIDE: flow_insights_api
+# REQUIRE: LOGIN NETWORKING DAEMON
+# KEYWORD: shutdown
+#
+# Add the following lines to /etc/rc.conf (or run 'sysrc flow_insights_api_enable="YES"')
+# to enable flow-insights-api at boot on FreeBSD:
+#
+# flow_insights_api_enable (bool):   Set to "YES" to enable flow-insights-api (default: "NO").
+# flow_insights_api_user (str):      Unprivileged account to run as (default: "flow-insights-api").
+# flow_insights_api_group (str):     Group to run as (default: "flow-insights-api").
+# flow_insights_api_env_file (path): KEY=VALUE environment config (default: "/usr/local/etc/flow-insights-api/flow-insights-api.env").
+# flow_insights_api_chdir (path):    Working directory (default: "/var/db/flow-insights-api").
+# flow_insights_api_logfile (path):  Daemon output log file (default: "/var/log/flow-insights-api/flow-insights-api.log").
+# flow_insights_api_flags (str):     Additional CLI flags passed to flow-insights-api (default: "").
+
+. /etc/rc.subr
+
 name="flow_insights_api"
 rcvar="flow_insights_api_enable"
-command="/opt/flow-insights-api/bin/flow-insights-api"
+
 load_rc_config "$name"
+
+: "${flow_insights_api_enable:=NO}"
+: "${flow_insights_api_user:=flow-insights-api}"
+: "${flow_insights_api_group:=flow-insights-api}"
+: "${flow_insights_api_env_file:=/usr/local/etc/flow-insights-api/flow-insights-api.env}"
+: "${flow_insights_api_chdir:=/var/db/flow-insights-api}"
+: "${flow_insights_api_logfile:=/var/log/flow-insights-api/flow-insights-api.log}"
+: "${flow_insights_api_flags:=}"
+
+api_extra_flags="${flow_insights_api_flags}"
+flow_insights_api_flags=""
+
+pidfile="/var/run/${name}/${name}.pid"
+child_pidfile="/var/run/${name}/${name}_child.pid"
+api_bin="/opt/flow-insights-api/bin/flow-insights-api"
+procname="/usr/sbin/daemon"
+command="/usr/sbin/daemon"
+command_args="-f -R 5 -P ${pidfile} -p ${child_pidfile} -t ${name} -o ${flow_insights_api_logfile} ${api_bin} -env-file ${flow_insights_api_env_file} ${api_extra_flags}"
+start_precmd="${name}_prestart"
+
+flow_insights_api_prestart()
+{
+    export HOME="${flow_insights_api_chdir}"
+    export PATH="${PATH:-/sbin:/bin:/usr/sbin:/usr/bin}:/usr/local/bin:/opt/flow-insights-api/bin"
+    install -d -o "${flow_insights_api_user}" -g "${flow_insights_api_group}" -m 0750 "/var/run/${name}"
+    install -d -o "${flow_insights_api_user}" -g "${flow_insights_api_group}" -m 0750 "${flow_insights_api_chdir}"
+    install -d -o "${flow_insights_api_user}" -g "${flow_insights_api_group}" -m 0750 "$(dirname "${flow_insights_api_logfile}")"
+    if [ ! -f "${flow_insights_api_logfile}" ]; then
+        install -o "${flow_insights_api_user}" -g "${flow_insights_api_group}" -m 0640 /dev/null "${flow_insights_api_logfile}"
+    fi
+}
+
 run_rc_command "$1"
