@@ -1,0 +1,23 @@
+#!/bin/sh
+# FreeBSD post-install script for flow-insights-api.
+# Creates unprivileged flow-insights-api user/group, state/log directories, and seeds
+# /usr/local/etc/flow-insights-api/flow-insights-api.env without overwriting existing edits.
+
+if ! pw groupshow flow-insights-api >/dev/null 2>&1; then
+    pw groupadd -n flow-insights-api || true
+fi
+
+if ! pw usershow flow-insights-api >/dev/null 2>&1; then
+    pw useradd -n flow-insights-api -g flow-insights-api -d /var/db/flow-insights-api -s /usr/sbin/nologin -c "ETL Madness Flow Insights API daemon" || true
+fi
+
+install -d -o flow-insights-api -g flow-insights-api -m 0750 /var/db/flow-insights-api /var/log/flow-insights-api 2>/dev/null || true
+install -d -o root -g flow-insights-api -m 0750 /usr/local/etc/flow-insights-api 2>/dev/null || true
+
+if [ ! -f /usr/local/etc/flow-insights-api/flow-insights-api.env ] && [ -f /usr/local/etc/flow-insights-api/flow-insights-api.env.sample ]; then
+    cp /usr/local/etc/flow-insights-api/flow-insights-api.env.sample /usr/local/etc/flow-insights-api/flow-insights-api.env
+    chown root:flow-insights-api /usr/local/etc/flow-insights-api/flow-insights-api.env 2>/dev/null || true
+    chmod 0640 /usr/local/etc/flow-insights-api/flow-insights-api.env 2>/dev/null || true
+fi
+
+exit 0
