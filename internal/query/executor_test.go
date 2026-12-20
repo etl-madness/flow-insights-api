@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"testing"
 	"time"
+
+	"github.com/microsoft/go-mssqldb/msdsn"
 )
 
 func TestExecuteSQLite(t *testing.T) {
@@ -105,4 +107,20 @@ func TestExecuteLimitInvalidAndTimeout(t *testing.T) {
 	if _, err := Execute(context.Background(), "test", "sqlite://:memory:", "", nil, 100, 5); err == nil {
 		t.Fatal("empty query should fail")
 	}
+}
+
+func TestNormalizeKerberosConfig(t *testing.T) {
+	t.Setenv("KRB5CCNAME", "FILE:/krb5cache/krb5cc_1000")
+	t.Setenv("KRB5_KTNAME", "FILE:/etc/krb5.keytab")
+	t.Setenv("AD_REALM", "EXAMPLE.COM")
+	t.Setenv("KRB5_CONFIG", "/etc/krb5.conf")
+	cfg := msdsn.Config{Parameters: make(map[string]string)}
+	normalizeKerberosConfig(&cfg)
+	if cfg.Parameters["krb5-credcachefile"] != "/krb5cache/krb5cc_1000" {
+		t.Fatalf("ccache = %q", cfg.Parameters["krb5-credcachefile"])
+	}
+	if cfg.Parameters["krb5-keytabfile"] != "/etc/krb5.keytab" {
+		t.Fatalf("keytab = %q", cfg.Parameters["krb5-keytabfile"])
+	}
+	normalizeKerberosConfig(nil)
 }

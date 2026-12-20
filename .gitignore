@@ -32,4 +32,12 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
+# Do not ignore repository Sonar and deployment scripts
 run-sonarqube.ps1
+
+# Kerberos and TLS private material
+*.keytab
+*.pem
+*.key
+*.pfx
+*.p12
