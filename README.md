@@ -33,7 +33,7 @@ $env:SONAR_TOKEN="<scanner-token>"
 Use `-SonarHostUrl http://host.docker.internal:9000` to override the SonarQube server URL.
 
 The default listen address is `:8081`. Use `FLOW_INSIGHTS_ADDR`, `FLOW_INSIGHTS_DSN`,
-`FLOW_INSIGHTS_REPORTING_DSN`, `FLOW_TABLES_CONFIG`, and `FLOW_INSIGHTS_ENV_FILE` for deployment
+`FLOW_INSIGHTS_REPORTING_DSN`, `FLOW_INSIGHTS_TABLES_CONFIG`, and `FLOW_INSIGHTS_ENV_FILE` for deployment
 configuration.
 
 ## Documentation
@@ -41,6 +41,7 @@ configuration.
 - [Implementation plan](docs/IMPLEMENTATION_PLAN.md)
 - [Database schema](docs/SCHEMA.md)
 - [AD Kerberos and Docker deployment](docs/AD_KERBEROS_DOCKER.md)
+- [FreeBSD Active Directory and certificate deployment](docs/FREEBSD_INSIGHT_API_AD_INTEGRATION.md)
 - [API reference](docs/API.md)
 - [Deployment guide](docs/DEPLOYMENT.md)
 - [Packaging guide](packaging/README.md)

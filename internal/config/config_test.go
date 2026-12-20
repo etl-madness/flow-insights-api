@@ -10,7 +10,7 @@ func TestLoadDefaults(t *testing.T) {
 	t.Setenv("FLOW_INSIGHTS_DSN", "")
 	t.Setenv("FLOW_INSIGHTS_REPORTING_DSN", "")
 	t.Setenv("FLOW_INSIGHTS_ADDR", "")
-	t.Setenv("FLOW_TABLES_CONFIG", "")
+	t.Setenv("FLOW_INSIGHTS_TABLES_CONFIG", "")
 
 	cfg, err := Load(nil)
 	if err != nil {
@@ -71,5 +71,28 @@ func TestLoadJWTKeyRing(t *testing.T) {
 	}
 	if cfg.JWTKeyID != "next" {
 		t.Fatalf("JWT key ID = %q", cfg.JWTKeyID)
+	}
+}
+
+func TestMandatoryMTLSRequiresClientCA(t *testing.T) {
+	t.Setenv("FLOW_INSIGHT_API_TLS_REQUIRE_CLIENT_CERT", "true")
+	t.Setenv("FLOW_INSIGHT_API_TLS_CLIENT_CA", "")
+	if _, err := Load(nil); err == nil {
+		t.Fatal("mandatory mTLS should require a client CA")
+	}
+}
+
+func TestMandatoryMTLSConfiguration(t *testing.T) {
+	t.Setenv("FLOW_INSIGHT_API_TLS_REQUIRE_CLIENT_CERT", "true")
+	t.Setenv("FLOW_INSIGHT_API_TLS_CLIENT_CA", "/tmp/enterprise-ca.crt")
+	cfg, err := Load(nil)
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if !cfg.TLSRequireClientCert {
+		t.Fatal("mandatory mTLS was not enabled")
+	}
+	if cfg.TLSClientCAPath != "/tmp/enterprise-ca.crt" {
+		t.Fatalf("TLS client CA = %q", cfg.TLSClientCAPath)
 	}
 }

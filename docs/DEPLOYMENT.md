@@ -18,15 +18,17 @@ FLOW_INSIGHTS_ADDR=:8081
 FLOW_INSIGHTS_DSN=<primary telemetry or reporting DSN>
 FLOW_INSIGHTS_REPORTING_DSN=<optional reporting DSN>
 FLOW_INSIGHTS_AUTH_MODE=ApiBasic
-FLOW_INSIGHTS_TLS_CERT=/etc/flow-insights-api/tls/server.crt
-FLOW_INSIGHTS_TLS_KEY=/etc/flow-insights-api/tls/server.key
+FLOW_INSIGHTS_TLS_CERT=/usr/local/etc/flow-insights-api/tls/server.crt
+FLOW_INSIGHTS_TLS_KEY=/usr/local/etc/flow-insights-api/tls/server.key
+FLOW_INSIGHT_API_TLS_CLIENT_CA=/usr/local/etc/flow-insights-api/tls/enterprise-ca.crt
+FLOW_INSIGHT_API_TLS_REQUIRE_CLIENT_CERT=false
 FLOW_INSIGHTS_JWT_SIGNING_KEY=<shared JWT signing key>
 FLOW_INSIGHTS_JWT_SIGNING_KEY_FILE=<optional signing-key file>
 FLOW_INSIGHTS_JWT_KEY_ID=<active key ID>
 FLOW_INSIGHTS_JWT_SIGNING_KEYS=<optional JSON key ring>
 FLOW_INSIGHTS_JWT_SIGNING_KEYS_FILE=<optional JSON key-ring file>
-FLOW_TABLES_CONFIG=/etc/flow-insights-api/tables.json
-FLOW_INSIGHTS_ENV_FILE=/etc/flow-insights-api/flow-insights.env
+FLOW_INSIGHTS_TABLES_CONFIG=/usr/local/etc/flow-insights-api/tables.json
+FLOW_INSIGHTS_ENV_FILE=/usr/local/etc/flow-insights-api/flow-insights.env
 ```
 
 Prefer secret files or deployment secrets for credentials. Do not commit DSNs or signing keys.
@@ -60,6 +62,32 @@ CLI equivalents:
 
 The TLS certificate SAN must match the DNS name or IP used by FlowUI and monitoring clients.
 Both certificate and key variables or flags must be supplied together.
+
+### Optional versus mandatory client certificates
+
+Use `FLOW_INSIGHT_API_TLS_REQUIRE_CLIENT_CERT=false` for normal HTTPS/mTLS-optional deployments.
+If `FLOW_INSIGHT_API_TLS_CLIENT_CA` is configured, a client certificate is verified when the client
+presents one, but clients without a certificate can still connect.
+
+Set it to `true` to require and verify a client certificate on every HTTPS route:
+
+```ini
+FLOW_INSIGHTS_TLS_CERT="/etc/flow-insights-api/tls/insights-server.crt"
+FLOW_INSIGHTS_TLS_KEY="/etc/flow-insights-api/tls/insights-server.key"
+FLOW_INSIGHT_API_TLS_CLIENT_CA="/etc/flow-insights-api/tls/enterprise-ca.crt"
+FLOW_INSIGHT_API_TLS_REQUIRE_CLIENT_CERT="true"
+```
+
+CLI:
+
+```powershell
+./flow-insights-api -tls-cert "/etc/flow-insights-api/tls/insights-server.crt" `
+  -tls-key "/etc/flow-insights-api/tls/insights-server.key" `
+  -tls-client-ca "/etc/flow-insights-api/tls/enterprise-ca.crt" `
+  -tls-require-client-cert
+```
+
+Mandatory mTLS fails startup if the client CA is missing or invalid. The default is `false`.
 
 ### FlowUI to `flow-insights-api`
 

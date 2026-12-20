@@ -27,7 +27,7 @@ supported by the deployment. Source credentials must not be stored in these tabl
 The schema and table names support the same override model as FlowAPI:
 
 - `DefaultSchema` and `DefaultTable*` package variables can be overridden with Go linker flags.
-- `-tables-config <path>` and `FLOW_TABLES_CONFIG` can load a JSON or YAML override file.
+- `-tables-config <path>` and `FLOW_INSIGHTS_TABLES_CONFIG` can load a JSON or YAML override file.
 - Omitted fields inherit build-time defaults.
 - Explicit `"schema": ""` removes the default schema prefix.
 - Schema and table names are limited to validated SQL identifiers.

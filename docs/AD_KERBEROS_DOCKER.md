@@ -398,3 +398,5 @@ unexpected login indicates that the ticket, SPN, realm, DSN, or database role is
 - Restrict the Kerberos cache and keytab to the service identity.
 - Renew tickets or keytab sessions automatically.
 - Use TLS/mTLS between clients and `flow-insights-api`.
+- Set `FLOW_INSIGHT_API_TLS_REQUIRE_CLIENT_CERT=true` only when every HTTPS client must present a
+  verified enterprise client certificate.
