@@ -141,6 +141,9 @@ func Load(args []string) (*ServerConfig, error) {
 	if authMode == "" {
 		authMode = strings.TrimSpace(os.Getenv("FLOW_INSIGHTS_AUTH_MODE"))
 	}
+	if authMode == "" {
+		authMode = "ApiBasic"
+	}
 	tlsCert := strings.TrimSpace(*tlsCertFlag)
 	if tlsCert == "" {
 		tlsCert = strings.TrimSpace(os.Getenv("FLOW_INSIGHTS_TLS_CERT"))

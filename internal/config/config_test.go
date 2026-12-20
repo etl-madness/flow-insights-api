@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/etl-madness/flow-insights-api/internal/tableconfig"
 )
 
 func TestLoadDefaults(t *testing.T) {
@@ -94,5 +96,24 @@ func TestMandatoryMTLSConfiguration(t *testing.T) {
 	}
 	if cfg.TLSClientCAPath != "/tmp/enterprise-ca.crt" {
 		t.Fatalf("TLS client CA = %q", cfg.TLSClientCAPath)
+	}
+}
+
+func TestApplyTableConfig(t *testing.T) {
+	cfg := tableconfig.Config{
+		Schema:           "reporting",
+		Sources:          "source_registry",
+		Dashboards:       "reporting_dashboards",
+		DashboardSharing: "reporting_sharing",
+		Widgets:          "reporting_widgets",
+		QueryTemplates:   "reporting_templates",
+		RefreshHistory:   "reporting_refresh",
+		AuditEvents:      "reporting_audit",
+	}
+	if err := ApplyTableConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if tableconfig.TableSources != "reporting.source_registry" {
+		t.Fatalf("TableSources = %q", tableconfig.TableSources)
 	}
 }

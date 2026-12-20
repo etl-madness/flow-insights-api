@@ -224,6 +224,55 @@ FLOW_INSIGHTS_DSN=<FlowAPI metadata database>
 Reporting roles remain independent of FlowAPI pipeline permissions. Pipeline ACLs are not used to grant
 reporting access.
 
+## Mapping FlowAPI permissions to dashboard roles
+
+The reporting middleware maps active FlowAPI `flow_api_users.permission` values to reporting roles:
+
+| FlowAPI permission | Effective reporting role |
+|---|---|
+| `all` / `admin` / `*` | `insights_admin` |
+| `write` / `upload` | `insights_builder` |
+| `read-only` / `read` / `viewer` | `insights_viewer` |
+| `execution-only` / `scoped` / `template-*` | No reporting role |
+
+For JWT authentication, the username in `sub` and AD group names in `groups` are checked against
+`flow_api_users`. For Basic authentication, the authenticated username is checked.
+
+Example SQL Server mappings:
+
+```sql
+MERGE INTO dbo.flow_api_users AS target
+USING (SELECT 'EXAMPLE\svc_flow_insights' AS username) AS source
+ON LOWER(target.username) = LOWER(source.username)
+WHEN MATCHED THEN
+    UPDATE SET password_hash = '__WINDOWS_INTEGRATED__',
+               permission = 'all',
+               is_active = 1,
+               description = 'Flow Insights dashboard administrator',
+               updated_at = SYSUTCDATETIME()
+WHEN NOT MATCHED THEN
+    INSERT (username, password_hash, permission, is_active, description)
+    VALUES ('EXAMPLE\svc_flow_insights', '__WINDOWS_INTEGRATED__', 'all', 1,
+            'Flow Insights dashboard administrator');
+
+MERGE INTO dbo.flow_api_users AS target
+USING (SELECT 'EXAMPLE\Flow_Insights_Admins' AS username) AS source
+ON LOWER(target.username) = LOWER(source.username)
+WHEN MATCHED THEN
+    UPDATE SET password_hash = '__WINDOWS_INTEGRATED__',
+               permission = 'all',
+               is_active = 1,
+               description = 'Flow Insights dashboard administrators',
+               updated_at = SYSUTCDATETIME()
+WHEN NOT MATCHED THEN
+    INSERT (username, password_hash, permission, is_active, description)
+    VALUES ('EXAMPLE\Flow_Insights_Admins', '__WINDOWS_INTEGRATED__', 'all', 1,
+            'Flow Insights dashboard administrators');
+```
+
+The reporting middleware returns `401` for missing/invalid authentication and `403` for a valid
+identity without the required dashboard or source permission.
+
 ## JWT and FlowUI verification
 
 1. Authenticate through FlowAPI and obtain a Bearer token:

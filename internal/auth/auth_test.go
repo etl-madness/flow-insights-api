@@ -120,3 +120,78 @@ func TestJWTValidationFailureBranches(t *testing.T) {
 		t.Fatal("unknown key should fail")
 	}
 }
+
+func TestResolveFlowAPIPermissionAndPrincipal(t *testing.T) {
+	dbPath := t.TempDir() + "/roles.db"
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`
+		CREATE TABLE flow_api_users (
+			username TEXT PRIMARY KEY,
+			password_hash TEXT NOT NULL,
+			permission TEXT NOT NULL,
+			is_active INTEGER NOT NULL DEFAULT 1
+		);
+		INSERT INTO flow_api_users(username,password_hash,permission,is_active)
+			VALUES ('alice','','read-only',1);
+		INSERT INTO flow_api_users(username,password_hash,permission,is_active)
+			VALUES ('EXAMPLE\Flow_Insights_Admins','', 'all',1);
+	`); err != nil {
+		t.Fatal(err)
+	}
+
+	permission, found, err := ResolveFlowAPIPermission(context.Background(), "sqlite://"+dbPath, []string{"EXAMPLE\\Flow_Insights_Admins"})
+	if err != nil || !found || permission != "all" {
+		t.Fatalf("group permission = %q, %v, %v", permission, found, err)
+	}
+	principal := PrincipalForPermission("user", "ad", []string{"EXAMPLE\\Flow_Insights_Admins"}, permission)
+	if !principal.HasPermission("insights:dashboard:view") ||
+		!principal.HasPermission("insights:dashboard:delete") {
+		t.Fatalf("admin principal = %+v", principal)
+	}
+
+	permission, found, err = ResolveFlowAPIPermission(context.Background(), "sqlite://"+dbPath, []string{"alice"})
+	if err != nil || !found || permission != "read-only" {
+		t.Fatalf("user permission = %q, %v, %v", permission, found, err)
+	}
+	principal = PrincipalForPermission("alice", "local", nil, permission)
+	if !principal.HasPermission("insights:dashboard:view") ||
+		principal.HasPermission("insights:dashboard:create") {
+		t.Fatalf("viewer principal = %+v", principal)
+	}
+}
+
+func TestPrincipalContextAndActiveValues(t *testing.T) {
+	ctx := WithPrincipal(context.Background(), Principal{
+		Identity:    "alice",
+		Permissions: []string{"insights:dashboard:view"},
+	})
+	principal, ok := PrincipalFromContext(ctx)
+	if !ok || principal.Identity != "alice" || !principal.HasPermission("insights:dashboard:view") {
+		t.Fatalf("principal context = %+v, %v", principal, ok)
+	}
+	if activeValue(true) != true ||
+		activeValue(int(1)) != true ||
+		activeValue(int64(1)) != true ||
+		activeValue(int32(1)) != true ||
+		activeValue("true") != true ||
+		activeValue("1") != true ||
+		activeValue(false) != false ||
+		activeValue("false") != false {
+		t.Fatal("activeValue coverage failed")
+	}
+	if FlowAPIPermissionRank("all") != 100 ||
+		FlowAPIPermissionRank("write") != 80 ||
+		FlowAPIPermissionRank("upload") != 70 ||
+		FlowAPIPermissionRank("execution-only") != 50 ||
+		FlowAPIPermissionRank("read-only") != 40 ||
+		FlowAPIPermissionRank("scoped") != 10 {
+		t.Fatal("permission rank mapping failed")
+	}
+	if maxRank(10, 20) != 20 || maxRank(30, 20) != 30 {
+		t.Fatal("maxRank failed")
+	}
+}

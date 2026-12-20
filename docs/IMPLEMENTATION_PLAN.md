@@ -962,3 +962,183 @@ mapping in `SCHEMA.md`, including SQL Server/Azure SQL examples first:
 - Any summary or health view derived from those tables
 
 The mappings must account for schema/table-name overrides supported by FlowAPI.
+
+## 23. Effective reporting role authorization plan
+
+Authentication and reporting authorization must remain separate. Authentication establishes who the
+caller is; reporting authorization determines which reporting permissions that identity has.
+
+### 23.1 Data available from FlowAPI
+
+FlowAPI session Bearer JWTs contain:
+
+- `sub`: authenticated username or AD principal
+- `auth_src`: `local` or `ad`
+- `groups`: AD group names, for AD identities
+- `iss`, `exp`, `nbf`, `iat`, and `jti`
+
+FlowAPI Basic-auth and JWT validation must not trust pipeline ACLs or JWT claims for reporting access.
+The reporting service must resolve effective reporting access from:
+
+- The user or group rows in `flow_api_users`
+- Optional reporting-role mappings in an independent reporting authorization table
+- The reporting permission map in `internal/auth/roles.go`
+
+Pipeline permissions such as `execution-only` or `scoped` must not be inferred as reporting permissions.
+The reporting service must use an explicit allow-list mapping.
+
+### 23.2 Reporting principal model
+
+Add an authorization principal to the request context:
+
+```text
+identity
+authentication_source
+effective_roles
+effective_permissions
+ad_groups
+```
+
+Do not expose passwords, password hashes, JWT values, or raw token claims in audit logs or responses.
+
+JWT claims should extend the existing `Claims` type with `AuthSource` and `Groups`.
+The validator must reject missing subjects and unsupported issuers or claims where FlowAPI issuance
+configuration requires them.
+
+### 23.3 User and AD group resolution
+
+For a JWT principal:
+
+1. Use `sub` as the username candidate.
+2. Add every value from the JWT `groups` claim.
+3. Optionally query `flow_api_users` for the exact user.
+4. Query `flow_api_users` for matching AD groups.
+5. Merge direct and group permissions.
+6. Apply the highest reporting role or union effective reporting permissions.
+7. Store the resolved principal in the request context.
+
+For a Basic-auth principal:
+
+1. Validate the username and bcrypt hash against `flow_api_users`.
+2. Read the active FlowAPI permission value for that exact user.
+3. Resolve additional reporting roles from local reporting-role mappings or AD group memberships.
+4. Store the resolved principal in the request context.
+
+The initial mapping should be explicit:
+
+| FlowAPI permission | Reporting roles |
+|---|---|
+| `all` / `admin` / `*` | `insights_admin` |
+| `write` | `insights_builder` |
+| `upload` | `insights_builder` |
+| `read-only` / `read` / `viewer` | `insights_viewer` |
+| `execution-only` / `scoped` | No reporting role |
+| `template-*` | No reporting role unless explicitly mapped |
+
+This mapping must be configurable and documented. It must not change dynamically based on pipeline ACL
+authorization or pipeline execution capabilities.
+
+### 23.4 Reporting authorization storage
+
+Add reporting identity/role storage independent of FlowAPI pipeline ACLs:
+
+```text
+insights_role_bindings
+  principal_type   user | group
+  principal_name
+  reporting_role
+  is_active
+  created_at
+  updated_at
+```
+
+Suggested reporting role names:
+
+- `insights_viewer`
+- `insights_builder`
+- `insights_query_admin`
+- `insights_source_admin`
+- `insights_admin`
+
+Resolution precedence:
+
+1. Active direct user role binding
+2. Active AD/group role binding
+3. FlowAPI permission fallback mapping
+4. Default deny
+
+An explicit deny or disabled binding may override a fallback role if deny semantics are implemented.
+Keep fallback and override behavior documented and testable.
+
+### 23.5 Endpoint permission matrix
+
+Enforce permissions at the HTTP middleware or route handler:
+
+| Operation | Required permission |
+|---|---|
+| Health, ready, metrics | Public or deployment-specific unauthenticated policy |
+| Dashboard list/view | `insights:dashboard:view` |
+| Dashboard create | `insights:dashboard:create` |
+| Dashboard update | `insights:dashboard:update` |
+| Dashboard delete | `insights:dashboard:delete` |
+| Source list/view | `insights:source:view` |
+| Source test | `insights:source:test` |
+| Source administration | `insights:source:admin` |
+| Arbitrary SQL execute | `insights:query:execute` and, for arbitrary SQL, `insights:query:create` |
+| Query template create/update | `insights:query:create` |
+| Export | `insights:export` |
+
+Return `401` for a missing or invalid identity and `403` for a valid identity lacking the required
+permission. Do not return source, query, or dashboard metadata in a failed authorization response.
+
+### 23.6 Dashboard ownership authorization
+
+Add ownership and sharing checks after reporting permissions:
+
+- An owner may view, update, or delete their dashboard.
+- A team owner may grant team members view/edit/admin sharing.
+- A shared dashboard requires the effective dashboard-sharing permission.
+- `insights_admin` may administer dashboards only according to the configured admin policy.
+- The SQL store must apply owner/team predicates rather than relying only on HTTP checks.
+
+Avoid authorization checks that are enforced only in the UI.
+
+### 23.7 Refresh and cache authorization
+
+Refresh, cache, and widget execution must use the effective principal:
+
+- Include the principal identity or authorization scope in cache keys.
+- Reject cross-user or cross-team refreshes by both permission and dashboard ownership.
+- Preserve source authorization rules on cached responses.
+- Reject arbitrary SQL for standard users.
+- Audit the effective roles and permissions used for each operation.
+
+### 23.8 Implementation sequence
+
+1. Extend JWT claims with `auth_src` and `groups`.
+2. Add a reporting authorization package with principal, role, and permission types.
+3. Add `flow_api_users` lookup and reporting role-binding lookup helpers.
+4. Add identity resolution for JWT and Basic-auth middleware.
+5. Add an HTTP route authorization matrix.
+6. Apply dashboard owner/team/share checks in the store and handlers.
+7. Apply source, query, and export permission checks.
+8. Add authorization fields to audit events.
+9. Add documentation and configuration for role fallback and deny behavior.
+
+### 23.9 Acceptance tests
+
+Minimum coverage:
+
+- FlowAPI `all` maps to `insights_admin`.
+- FlowAPI `read-only` maps to `insights_viewer`.
+- FlowAPI pipeline-only permissions do not grant dashboard access.
+- JWT AD group bindings grant the mapped reporting role.
+- JWT local users can use direct reporting bindings.
+- Basic-auth users resolve the same effective permissions as JWT users.
+- Missing authentication returns `401`.
+- Valid but unauthorized identities return `403`.
+- An owner and team member have the expected dashboard permissions.
+- An unrelated user cannot view, refresh, update, or delete a private dashboard.
+- Arbitrary SQL requires `insights:query:create`.
+- Source test and source administration require source permissions.
+- Audit events contain effective roles and permissions without secrets or raw tokens.
