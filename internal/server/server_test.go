@@ -3,8 +3,10 @@ package server
 import (
 	"crypto/hmac"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
+	_ "modernc.org/sqlite"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -13,6 +15,7 @@ import (
 	"time"
 
 	"github.com/etl-madness/flow-insights-api/internal/config"
+	"golang.org/x/crypto/bcrypt"
 )
 
 func TestHealth(t *testing.T) {
@@ -305,8 +308,25 @@ func TestJWTAuthenticationSuccess(t *testing.T) {
 	signature := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 	token := headerEncoded + "." + payloadEncoded + "." + signature
 
+	dbPath := filepath.Join(t.TempDir(), "auth.db")
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE flow_api_users (
+		username TEXT PRIMARY KEY,
+		password_hash TEXT NOT NULL,
+		permission TEXT NOT NULL,
+		is_active INTEGER NOT NULL DEFAULT 1
+	); INSERT INTO flow_api_users(username,password_hash,permission,is_active)
+	  VALUES ('test-user','', 'all',1)`); err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	db.Close()
+
 	s := New(&config.ServerConfig{
-		DSN:           "sqlite://:memory:",
+		DSN:           "sqlite://" + dbPath,
 		AuthMode:      "JWT",
 		JWTSigningKey: key,
 		JWTKeyID:      "primary",
@@ -317,5 +337,130 @@ func TestJWTAuthenticationSuccess(t *testing.T) {
 	s.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("JWT valid status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestJWTViewerCannotCreateDashboard(t *testing.T) {
+	key := "shared-test-secret"
+	header, _ := json.Marshal(map[string]any{"alg": "HS256", "typ": "JWT", "kid": "primary", "iss": "FlowAPI"})
+	payload, _ := json.Marshal(map[string]any{
+		"iss":    "FlowAPI",
+		"sub":    "viewer",
+		"exp":    time.Now().Add(time.Hour).Unix(),
+		"groups": []string{},
+	})
+	headerEncoded := base64.RawURLEncoding.EncodeToString(header)
+	payloadEncoded := base64.RawURLEncoding.EncodeToString(payload)
+	mac := hmac.New(sha256.New, []byte(key))
+	_, _ = mac.Write([]byte(headerEncoded + "." + payloadEncoded))
+	signature := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	token := headerEncoded + "." + payloadEncoded + "." + signature
+
+	dbPath := filepath.Join(t.TempDir(), "viewer.db")
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE flow_api_users (
+		username TEXT PRIMARY KEY,
+		password_hash TEXT NOT NULL,
+		permission TEXT NOT NULL,
+		is_active INTEGER NOT NULL DEFAULT 1
+	); INSERT INTO flow_api_users(username,password_hash,permission,is_active)
+	  VALUES ('viewer','', 'read-only',1)`); err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	db.Close()
+
+	s := New(&config.ServerConfig{
+		DSN:           "sqlite://" + dbPath,
+		AuthMode:      "JWT",
+		JWTSigningKey: key,
+		JWTKeyID:      "primary",
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/dashboards", strings.NewReader(`{"name":"Blocked"}`))
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("viewer create status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCloseAndSourceTypes(t *testing.T) {
+	s := New(&config.ServerConfig{DSN: "sqlite://:memory:"})
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/source-types", nil)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("source-types status = %d", rec.Code)
+	}
+}
+
+func TestBasicAuthAdminCanCreateDashboard(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "basic.db")
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte("secret"), bcrypt.MinCost)
+	if err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE flow_api_users (
+		username TEXT PRIMARY KEY,
+		password_hash TEXT NOT NULL,
+		permission TEXT NOT NULL,
+		is_active INTEGER NOT NULL DEFAULT 1
+	); INSERT INTO flow_api_users(username,password_hash,permission,is_active)
+	  VALUES ('admin', ?, 'all', 1)`, string(hash)); err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	db.Close()
+
+	s := New(&config.ServerConfig{
+		DSN:      "sqlite://" + dbPath,
+		AuthMode: "ApiBasic",
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/dashboards", strings.NewReader(`{"name":"Admin Dashboard"}`))
+	req.SetBasicAuth("admin", "secret")
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("Basic admin create status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestRequiredReportingPermission(t *testing.T) {
+	tests := []struct {
+		path   string
+		method string
+		want   string
+	}{
+		{"/api/v1/dashboards", http.MethodGet, "insights:dashboard:view"},
+		{"/api/v1/dashboards", http.MethodPost, "insights:dashboard:create"},
+		{"/api/v1/dashboards/id", http.MethodGet, "insights:dashboard:view"},
+		{"/api/v1/dashboards/id", http.MethodPut, "insights:dashboard:update"},
+		{"/api/v1/dashboards/id", http.MethodDelete, "insights:dashboard:delete"},
+		{"/api/v1/dashboards/id/widgets", http.MethodPost, "insights:dashboard:update"},
+		{"/api/v1/sources", http.MethodGet, "insights:source:view"},
+		{"/api/v1/source-types", http.MethodGet, "insights:source:view"},
+		{"/api/v1/sources/id/test", http.MethodPost, "insights:source:test"},
+		{"/api/v1/sources", http.MethodPost, "insights:source:admin"},
+		{"/api/v1/query/execute", http.MethodPost, "insights:query:execute"},
+		{"/api/v1/query/validate", http.MethodPost, "insights:query:execute"},
+		{"/api/v1/monitoring/runs", http.MethodGet, "insights:dashboard:view"},
+		{"/api/v1/health", http.MethodGet, ""},
+	}
+	for _, test := range tests {
+		if got := requiredReportingPermission(test.path, test.method); got != test.want {
+			t.Errorf("requiredReportingPermission(%q,%q) = %q, want %q", test.path, test.method, got, test.want)
+		}
 	}
 }

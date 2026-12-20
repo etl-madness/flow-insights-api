@@ -146,10 +146,23 @@ func (s *Server) authenticationMiddleware(next http.Handler) http.Handler {
 				return
 			}
 			token := strings.TrimSpace(strings.TrimPrefix(header, "Bearer "))
-			if _, err := s.jwt.Validate(token); err != nil {
+			claims, err := s.jwt.Validate(token)
+			if err != nil {
 				writeJSON(w, http.StatusUnauthorized, errorEnvelope("unauthorized", "valid bearer authentication is required"))
 				return
 			}
+			identities := append([]string{claims.Subject}, claims.Groups...)
+			permission, found, err := auth.ResolveFlowAPIPermission(r.Context(), s.cfg.DSN, identities)
+			if err != nil {
+				writeJSON(w, http.StatusUnauthorized, errorEnvelope("authorization_lookup_failed", "unable to resolve reporting authorization"))
+				return
+			}
+			if !found {
+				writeJSON(w, http.StatusForbidden, errorEnvelope("forbidden", "no reporting role is assigned"))
+				return
+			}
+			principal := auth.PrincipalForPermission(claims.Subject, claims.AuthSource, claims.Groups, permission)
+			r = r.WithContext(auth.WithPrincipal(r.Context(), principal))
 		case "apibasic", "basic":
 			username, password, ok := r.BasicAuth()
 			if !ok {
@@ -161,12 +174,64 @@ func (s *Server) authenticationMiddleware(next http.Handler) http.Handler {
 				writeJSON(w, http.StatusUnauthorized, errorEnvelope("unauthorized", "invalid basic authentication"))
 				return
 			}
+			permission, found, err := auth.ResolveFlowAPIPermission(r.Context(), s.cfg.DSN, []string{username})
+			if err != nil {
+				writeJSON(w, http.StatusUnauthorized, errorEnvelope("authorization_lookup_failed", "unable to resolve reporting authorization"))
+				return
+			}
+			if !found {
+				writeJSON(w, http.StatusForbidden, errorEnvelope("forbidden", "no reporting role is assigned"))
+				return
+			}
+			principal := auth.PrincipalForPermission(username, "local", nil, permission)
+			r = r.WithContext(auth.WithPrincipal(r.Context(), principal))
 		default:
 			writeJSON(w, http.StatusUnauthorized, errorEnvelope("unauthorized", "unsupported authentication mode"))
 			return
 		}
+		requiredPermission := requiredReportingPermission(r.URL.Path, r.Method)
+		if requiredPermission != "" {
+			principal, ok := auth.PrincipalFromContext(r.Context())
+			if !ok || !principal.HasPermission(requiredPermission) {
+				writeJSON(w, http.StatusForbidden, errorEnvelope("forbidden", "reporting permission is required"))
+				return
+			}
+		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func requiredReportingPermission(path, method string) string {
+	switch {
+	case path == "/api/v1/dashboards" && method == http.MethodGet:
+		return "insights:dashboard:view"
+	case path == "/api/v1/dashboards" && method == http.MethodPost:
+		return "insights:dashboard:create"
+	case strings.HasPrefix(path, "/api/v1/dashboards/") && method == http.MethodGet:
+		return "insights:dashboard:view"
+	case strings.HasPrefix(path, "/api/v1/dashboards/") && method == http.MethodPut:
+		return "insights:dashboard:update"
+	case strings.HasPrefix(path, "/api/v1/dashboards/") && method == http.MethodDelete:
+		return "insights:dashboard:delete"
+	case strings.Contains(path, "/widgets") && method == http.MethodPost:
+		return "insights:dashboard:update"
+	case path == "/api/v1/sources" && method == http.MethodGet:
+		return "insights:source:view"
+	case path == "/api/v1/source-types" && method == http.MethodGet:
+		return "insights:source:view"
+	case strings.HasSuffix(path, "/test") && method == http.MethodPost:
+		return "insights:source:test"
+	case strings.HasPrefix(path, "/api/v1/sources") && method == http.MethodPost:
+		return "insights:source:admin"
+	case strings.HasPrefix(path, "/api/v1/query/execute"):
+		return "insights:query:execute"
+	case strings.HasPrefix(path, "/api/v1/query/validate"):
+		return "insights:query:execute"
+	case strings.HasPrefix(path, "/api/v1/monitoring/"):
+		return "insights:dashboard:view"
+	default:
+		return ""
+	}
 }
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
