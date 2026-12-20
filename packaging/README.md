@@ -47,3 +47,16 @@ FLOW_INSIGHTS_TLS_KEY
 FLOW_INSIGHT_API_TLS_CLIENT_CA
 FLOW_INSIGHT_API_TLS_REQUIRE_CLIENT_CERT=false
 ```
+
+## Kerberos ticket refresh helper
+
+Unix packages bundle `/opt/flow-insights-api/share/services/kerberos/flow-insights-api-krb5-refresh.sh`
+for bare-metal/VM Active Directory Kerberos TGT renewal and optional nested AD group lookups:
+
+```sh
+# One-shot TGT renewal (for cron, systemd timers, or ExecStartPre):
+/opt/flow-insights-api/share/services/kerberos/flow-insights-api-krb5-refresh.sh --once
+
+# Continuous renewal loop (every KRB5_RENEW_INTERVAL_SEC, default 14400s):
+/opt/flow-insights-api/share/services/kerberos/flow-insights-api-krb5-refresh.sh --loop
+```

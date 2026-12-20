@@ -52,6 +52,7 @@ mkdir -p \
     "${STAGE_DIR}/opt/flow-insights-api/share/sql" \
     "${STAGE_DIR}/opt/flow-insights-api/share/doc" \
     "${STAGE_DIR}/opt/flow-insights-api/share/services/freebsd" \
+    "${STAGE_DIR}/opt/flow-insights-api/share/services/kerberos" \
     "${STAGE_DIR}/opt/flow-insights-api/share/licenses" \
     "${STAGE_DIR}/usr/local/etc/rc.d" \
     "${STAGE_DIR}/usr/local/etc/flow-insights-api" \
@@ -75,6 +76,7 @@ cp "${REPO_ROOT}/migrations/oracle/001_initial.sql" "${STAGE_DIR}/opt/flow-insig
 cp "${REPO_ROOT}/docs/"*.md "${STAGE_DIR}/opt/flow-insights-api/share/doc/"
 
 cp "${PACKAGING_DIR}/services/freebsd/flow_insights_api" "${STAGE_DIR}/opt/flow-insights-api/share/services/freebsd/flow_insights_api"
+cp "${PACKAGING_DIR}/services/kerberos/flow-insights-api-krb5-refresh.sh" "${STAGE_DIR}/opt/flow-insights-api/share/services/kerberos/flow-insights-api-krb5-refresh.sh"
 cp "${PACKAGING_DIR}/services/freebsd/flow_insights_api" "${STAGE_DIR}/usr/local/etc/rc.d/flow_insights_api"
 sed 's|/var/lib/flow-insights-api|/var/db/flow-insights-api|g' \
     "${PACKAGING_DIR}/etc/flow-insights-api/flow-insights-api.env" > "${STAGE_DIR}/usr/local/etc/flow-insights-api/flow-insights-api.env.sample"
@@ -85,6 +87,7 @@ printf 'MANPATH /opt/flow-insights-api/share/man\n' > "${STAGE_DIR}/usr/local/et
 
 chmod 0755 \
     "${STAGE_DIR}/opt/flow-insights-api/share/services/freebsd/flow_insights_api" \
+    "${STAGE_DIR}/opt/flow-insights-api/share/services/kerberos/flow-insights-api-krb5-refresh.sh" \
     "${STAGE_DIR}/usr/local/etc/rc.d/flow_insights_api"
 
 chmod 0640 "${STAGE_DIR}/usr/local/etc/flow-insights-api/flow-insights-api.env.sample"
