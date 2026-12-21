@@ -104,23 +104,23 @@ func Load(args []string) (*ServerConfig, error) {
 
 	jwtKey := strings.TrimSpace(*jwtKeyFlag)
 	if jwtKey == "" {
-		jwtKey = strings.TrimSpace(os.Getenv("FLOW_INSIGHTS_JWT_SIGNING_KEY"))
+		jwtKey = firstNonEmptyEnv("FLOW_JWT_SIGNING_KEY", "FLOW_INSIGHTS_JWT_SIGNING_KEY")
 	}
 	jwtKeyFile := strings.TrimSpace(*jwtKeyFileFlag)
 	if jwtKeyFile == "" {
-		jwtKeyFile = strings.TrimSpace(os.Getenv("FLOW_INSIGHTS_JWT_SIGNING_KEY_FILE"))
+		jwtKeyFile = firstNonEmptyEnv("FLOW_JWT_SIGNING_KEY_FILE", "FLOW_INSIGHTS_JWT_SIGNING_KEY_FILE")
 	}
 	jwtKeyID := strings.TrimSpace(*jwtKeyIDFlag)
 	if jwtKeyID == "" {
-		jwtKeyID = strings.TrimSpace(os.Getenv("FLOW_INSIGHTS_JWT_KEY_ID"))
+		jwtKeyID = firstNonEmptyEnv("FLOW_JWT_KEY_ID", "FLOW_INSIGHTS_JWT_KEY_ID")
 	}
 	jwtKeysRaw := strings.TrimSpace(*jwtKeysFlag)
 	if jwtKeysRaw == "" {
-		jwtKeysRaw = strings.TrimSpace(os.Getenv("FLOW_INSIGHTS_JWT_SIGNING_KEYS"))
+		jwtKeysRaw = firstNonEmptyEnv("FLOW_JWT_SIGNING_KEYS", "FLOW_INSIGHTS_JWT_SIGNING_KEYS")
 	}
 	jwtKeysFile := strings.TrimSpace(*jwtKeysFileFlag)
 	if jwtKeysFile == "" {
-		jwtKeysFile = strings.TrimSpace(os.Getenv("FLOW_INSIGHTS_JWT_SIGNING_KEYS_FILE"))
+		jwtKeysFile = firstNonEmptyEnv("FLOW_JWT_SIGNING_KEYS_FILE", "FLOW_INSIGHTS_JWT_SIGNING_KEYS_FILE")
 	}
 	jwtKeys := map[string]string{}
 	if jwtKeysFile != "" {
@@ -196,4 +196,13 @@ func Load(args []string) (*ServerConfig, error) {
 
 func ApplyTableConfig(cfg tableconfig.Config) error {
 	return tableconfig.Apply(cfg)
+}
+
+func firstNonEmptyEnv(keys ...string) string {
+	for _, key := range keys {
+		if val := strings.TrimSpace(os.Getenv(key)); val != "" {
+			return val
+		}
+	}
+	return ""
 }

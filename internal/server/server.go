@@ -51,6 +51,12 @@ func New(cfg *config.ServerConfig) *Server {
 	} else {
 		s.dashboards = dashboard.NewStore()
 	}
+	mergedKeys := make(map[string]string, len(cfg.JWTSigningKeys)+1)
+	for k, v := range cfg.JWTSigningKeys {
+		if tk, tv := strings.TrimSpace(k), strings.TrimSpace(v); tk != "" && tv != "" {
+			mergedKeys[tk] = tv
+		}
+	}
 	key := strings.TrimSpace(cfg.JWTSigningKey)
 	if key == "" && strings.TrimSpace(cfg.JWTSigningKeyFile) != "" {
 		data, err := os.ReadFile(cfg.JWTSigningKeyFile)
@@ -58,22 +64,27 @@ func New(cfg *config.ServerConfig) *Server {
 			key = strings.TrimSpace(string(data))
 		}
 	}
+	keyID := strings.TrimSpace(cfg.JWTKeyID)
 	if key != "" {
-		keyID := strings.TrimSpace(cfg.JWTKeyID)
 		if keyID == "" {
 			keyID = "primary"
 		}
-		s.jwt = auth.NewJWTValidator(map[string]string{keyID: key}, keyID)
+		if _, exists := mergedKeys[keyID]; !exists {
+			mergedKeys[keyID] = key
+		}
 	}
-	if len(cfg.JWTSigningKeys) > 0 {
-		keyID := strings.TrimSpace(cfg.JWTKeyID)
+	if len(mergedKeys) > 0 {
 		if keyID == "" {
-			for candidate := range cfg.JWTSigningKeys {
-				keyID = candidate
-				break
+			if _, ok := mergedKeys["primary"]; ok {
+				keyID = "primary"
+			} else {
+				for candidate := range mergedKeys {
+					keyID = candidate
+					break
+				}
 			}
 		}
-		s.jwt = auth.NewJWTValidator(cfg.JWTSigningKeys, keyID)
+		s.jwt = auth.NewJWTValidator(mergedKeys, keyID)
 	}
 	_ = s.sources.Register(source.Config{
 		ID:             "telemetry",
@@ -106,6 +117,7 @@ func New(cfg *config.ServerConfig) *Server {
 func (s *Server) routes() {
 	s.mux.HandleFunc("/api/v1/health", s.health)
 	s.mux.HandleFunc("/api/v1/ready", s.readyHandler)
+	s.mux.HandleFunc("/api/v1/auth/me", s.authMeHandler)
 	s.mux.HandleFunc("/api/v1/query/validate", s.validateQuery)
 	s.mux.HandleFunc("/api/v1/query/execute", s.executeQuery)
 	s.mux.HandleFunc("/api/v1/dashboards", s.dashboardsHandler)
@@ -139,51 +151,65 @@ func (s *Server) authenticationMiddleware(next http.Handler) http.Handler {
 		}
 
 		switch authMode {
+		case "auto", "hybrid", "both":
+			header := strings.TrimSpace(r.Header.Get("Authorization"))
+			if len(header) > 7 && strings.EqualFold(header[:7], "Bearer ") {
+				principal, status, code, msg := s.authenticateBearer(r, strings.TrimSpace(header[7:]))
+				if status != 0 {
+					if status == http.StatusUnauthorized {
+						w.Header().Add("WWW-Authenticate", `Bearer realm="FlowAPI"`)
+					}
+					writeJSON(w, status, errorEnvelope(code, msg))
+					return
+				}
+				r = r.WithContext(auth.WithPrincipal(r.Context(), principal))
+			} else if username, password, ok := r.BasicAuth(); ok {
+				principal, status, code, msg := s.authenticateBasic(r, username, password)
+				if status != 0 {
+					if status == http.StatusUnauthorized {
+						w.Header().Add("WWW-Authenticate", `Basic realm="FlowInsights"`)
+					}
+					writeJSON(w, status, errorEnvelope(code, msg))
+					return
+				}
+				r = r.WithContext(auth.WithPrincipal(r.Context(), principal))
+			} else {
+				w.Header().Add("WWW-Authenticate", `Bearer realm="FlowAPI"`)
+				w.Header().Add("WWW-Authenticate", `Basic realm="FlowInsights"`)
+				writeJSON(w, http.StatusUnauthorized, errorEnvelope("unauthorized", "bearer or basic authentication is required"))
+				return
+			}
 		case "jwt", "bearer":
-			header := r.Header.Get("Authorization")
-			if s.jwt == nil || !strings.HasPrefix(header, "Bearer ") {
+			header := strings.TrimSpace(r.Header.Get("Authorization"))
+			if len(header) <= 7 || !strings.EqualFold(header[:7], "Bearer ") {
+				w.Header().Add("WWW-Authenticate", `Bearer realm="FlowAPI"`)
 				writeJSON(w, http.StatusUnauthorized, errorEnvelope("unauthorized", "valid bearer authentication is required"))
 				return
 			}
-			token := strings.TrimSpace(strings.TrimPrefix(header, "Bearer "))
-			claims, err := s.jwt.Validate(token)
-			if err != nil {
-				writeJSON(w, http.StatusUnauthorized, errorEnvelope("unauthorized", "valid bearer authentication is required"))
+			principal, status, code, msg := s.authenticateBearer(r, strings.TrimSpace(header[7:]))
+			if status != 0 {
+				if status == http.StatusUnauthorized {
+					w.Header().Add("WWW-Authenticate", `Bearer realm="FlowAPI"`)
+				}
+				writeJSON(w, status, errorEnvelope(code, msg))
 				return
 			}
-			identities := append([]string{claims.Subject}, claims.Groups...)
-			permission, found, err := auth.ResolveFlowAPIPermission(r.Context(), s.cfg.DSN, identities)
-			if err != nil {
-				writeJSON(w, http.StatusUnauthorized, errorEnvelope("authorization_lookup_failed", "unable to resolve reporting authorization"))
-				return
-			}
-			if !found {
-				writeJSON(w, http.StatusForbidden, errorEnvelope("forbidden", "no reporting role is assigned"))
-				return
-			}
-			principal := auth.PrincipalForPermission(claims.Subject, claims.AuthSource, claims.Groups, permission)
 			r = r.WithContext(auth.WithPrincipal(r.Context(), principal))
 		case "apibasic", "basic":
 			username, password, ok := r.BasicAuth()
 			if !ok {
+				w.Header().Add("WWW-Authenticate", `Basic realm="FlowInsights"`)
 				writeJSON(w, http.StatusUnauthorized, errorEnvelope("unauthorized", "basic authentication is required"))
 				return
 			}
-			valid, err := auth.AuthenticateBasic(r.Context(), s.cfg.DSN, username, password)
-			if err != nil || !valid {
-				writeJSON(w, http.StatusUnauthorized, errorEnvelope("unauthorized", "invalid basic authentication"))
+			principal, status, code, msg := s.authenticateBasic(r, username, password)
+			if status != 0 {
+				if status == http.StatusUnauthorized {
+					w.Header().Add("WWW-Authenticate", `Basic realm="FlowInsights"`)
+				}
+				writeJSON(w, status, errorEnvelope(code, msg))
 				return
 			}
-			permission, found, err := auth.ResolveFlowAPIPermission(r.Context(), s.cfg.DSN, []string{username})
-			if err != nil {
-				writeJSON(w, http.StatusUnauthorized, errorEnvelope("authorization_lookup_failed", "unable to resolve reporting authorization"))
-				return
-			}
-			if !found {
-				writeJSON(w, http.StatusForbidden, errorEnvelope("forbidden", "no reporting role is assigned"))
-				return
-			}
-			principal := auth.PrincipalForPermission(username, "local", nil, permission)
 			r = r.WithContext(auth.WithPrincipal(r.Context(), principal))
 		default:
 			writeJSON(w, http.StatusUnauthorized, errorEnvelope("unauthorized", "unsupported authentication mode"))
@@ -198,6 +224,73 @@ func (s *Server) authenticationMiddleware(next http.Handler) http.Handler {
 			}
 		}
 		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) authenticateBearer(r *http.Request, token string) (auth.Principal, int, string, string) {
+	if s.jwt == nil || token == "" {
+		return auth.Principal{}, http.StatusUnauthorized, "unauthorized", "valid bearer authentication is required"
+	}
+	claims, err := s.jwt.Validate(token)
+	if err != nil {
+		return auth.Principal{}, http.StatusUnauthorized, "unauthorized", "valid bearer authentication is required"
+	}
+	if claims.JTI != "" {
+		revoked, revErr := auth.IsTokenRevoked(r.Context(), s.cfg.DSN, claims.JTI)
+		if revErr != nil {
+			return auth.Principal{}, http.StatusUnauthorized, "authorization_lookup_failed", "unable to verify token revocation status"
+		}
+		if revoked {
+			return auth.Principal{}, http.StatusUnauthorized, "token_revoked", "bearer token has been revoked"
+		}
+	}
+	identities := append([]string{claims.Subject}, claims.Groups...)
+	permission, found, err := auth.ResolveFlowAPIPermission(r.Context(), s.cfg.DSN, identities)
+	if err != nil {
+		return auth.Principal{}, http.StatusUnauthorized, "authorization_lookup_failed", "unable to resolve reporting authorization"
+	}
+	if !found {
+		return auth.Principal{}, http.StatusForbidden, "forbidden", "no reporting role is assigned"
+	}
+	return auth.PrincipalForPermission(claims.Subject, claims.AuthSource, claims.Groups, permission), 0, "", ""
+}
+
+func (s *Server) authenticateBasic(r *http.Request, username, password string) (auth.Principal, int, string, string) {
+	valid, err := auth.AuthenticateBasic(r.Context(), s.cfg.DSN, username, password)
+	if err != nil || !valid {
+		return auth.Principal{}, http.StatusUnauthorized, "unauthorized", "invalid basic authentication"
+	}
+	permission, found, err := auth.ResolveFlowAPIPermission(r.Context(), s.cfg.DSN, []string{username})
+	if err != nil {
+		return auth.Principal{}, http.StatusUnauthorized, "authorization_lookup_failed", "unable to resolve reporting authorization"
+	}
+	if !found {
+		return auth.Principal{}, http.StatusForbidden, "forbidden", "no reporting role is assigned"
+	}
+	return auth.PrincipalForPermission(username, "local", nil, permission), 0, "", ""
+}
+
+func (s *Server) authMeHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w)
+		return
+	}
+	principal, ok := auth.PrincipalFromContext(r.Context())
+	if !ok {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"status":        "ok",
+			"authenticated": false,
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":        "ok",
+		"authenticated": true,
+		"identity":      principal.Identity,
+		"auth_source":   principal.AuthSource,
+		"groups":        principal.Groups,
+		"roles":         principal.Roles,
+		"permissions":   principal.Permissions,
 	})
 }
 
