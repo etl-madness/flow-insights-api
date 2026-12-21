@@ -43,5 +43,6 @@ configuration.
 - [AD Kerberos and Docker deployment](docs/AD_KERBEROS_DOCKER.md)
 - [FreeBSD Active Directory and certificate deployment](docs/FREEBSD_INSIGHT_API_AD_INTEGRATION.md)
 - [API reference](docs/API.md)
+- [Shared JWT / Bearer authentication guide](docs/SHARED_JWT_BEARER_AUTH.md)
 - [Deployment guide](docs/DEPLOYMENT.md)
 - [Packaging guide](packaging/README.md)

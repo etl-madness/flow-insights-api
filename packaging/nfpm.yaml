@@ -19,6 +19,8 @@ contents:
     dst: "/opt/flow-insights-api/share/doc/DEPLOYMENT.md"
   - src: "${REPO_ROOT}/docs/API.md"
     dst: "/opt/flow-insights-api/share/doc/API.md"
+  - src: "${REPO_ROOT}/docs/SHARED_JWT_BEARER_AUTH.md"
+    dst: "/opt/flow-insights-api/share/doc/SHARED_JWT_BEARER_AUTH.md"
   - src: "${REPO_ROOT}/docs/SCHEMA.md"
     dst: "/opt/flow-insights-api/share/doc/SCHEMA.md"
   - src: "${REPO_ROOT}/migrations"

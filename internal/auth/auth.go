@@ -43,15 +43,23 @@ func (p Principal) HasPermission(permission string) bool {
 	return false
 }
 
+const (
+	jwtClockSkewLeewaySeconds = int64(30)
+	expectedInsightsAudience  = "flow-insights-api"
+)
+
 type Claims struct {
 	Subject    string   `json:"sub"`
 	Expiry     int64    `json:"exp"`
+	NotBefore  int64    `json:"nbf,omitempty"`
 	Issued     int64    `json:"iat"`
+	JTI        string   `json:"jti,omitempty"`
 	KID        string   `json:"kid,omitempty"`
 	Roles      []string `json:"roles,omitempty"`
 	AuthSource string   `json:"auth_src,omitempty"`
 	Groups     []string `json:"groups,omitempty"`
 	Issuer     string   `json:"iss,omitempty"`
+	Audience   any      `json:"aud,omitempty"`
 }
 
 type JWTValidator struct {
@@ -112,17 +120,119 @@ func (v *JWTValidator) Validate(token string) (*Claims, error) {
 	if err := json.Unmarshal(payloadBytes, &claims); err != nil {
 		return nil, fmt.Errorf("invalid JWT payload")
 	}
-	if claims.Expiry > 0 && time.Now().Unix() >= claims.Expiry {
+	now := time.Now().Unix()
+	if claims.Expiry <= 0 {
+		return nil, fmt.Errorf("JWT expiration is required")
+	}
+	if now >= claims.Expiry+jwtClockSkewLeewaySeconds {
 		return nil, fmt.Errorf("JWT is expired")
 	}
-	if claims.Subject == "" {
+	if claims.NotBefore > 0 && now+jwtClockSkewLeewaySeconds < claims.NotBefore {
+		return nil, fmt.Errorf("JWT is not yet valid")
+	}
+	if strings.TrimSpace(claims.Subject) == "" {
 		return nil, fmt.Errorf("JWT subject is required")
 	}
 	if claims.Issuer != "" && claims.Issuer != "FlowAPI" {
 		return nil, fmt.Errorf("invalid JWT issuer")
 	}
+	if !audienceMatches(claims.Audience, expectedInsightsAudience) {
+		return nil, fmt.Errorf("invalid JWT audience")
+	}
 	claims.KID = keyID
 	return &claims, nil
+}
+
+func audienceMatches(raw any, expected string) bool {
+	if raw == nil {
+		// Backward-compatible with older FlowAPI tokens that omit aud
+		return true
+	}
+	switch aud := raw.(type) {
+	case string:
+		return strings.TrimSpace(aud) == "" || strings.EqualFold(strings.TrimSpace(aud), expected)
+	case []any:
+		if len(aud) == 0 {
+			return true
+		}
+		for _, item := range aud {
+			if s, ok := item.(string); ok && strings.EqualFold(strings.TrimSpace(s), expected) {
+				return true
+			}
+		}
+		return false
+	case []string:
+		if len(aud) == 0 {
+			return true
+		}
+		for _, s := range aud {
+			if strings.EqualFold(strings.TrimSpace(s), expected) {
+				return true
+			}
+		}
+		return false
+	default:
+		return false
+	}
+}
+
+func isMissingTokenStateTableErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "no such table") ||
+		strings.Contains(msg, "invalid object name") ||
+		strings.Contains(msg, "does not exist") ||
+		strings.Contains(msg, "doesn't exist") ||
+		strings.Contains(msg, "ora-00942")
+}
+
+// IsTokenRevoked checks whether the given JWT jti has been revoked in FlowAPI's
+// shared flow_api_token_state table. Gracefully returns false if the table does not exist.
+func IsTokenRevoked(ctx context.Context, dsn, jti string) (bool, error) {
+	jti = strings.TrimSpace(jti)
+	if jti == "" || strings.TrimSpace(dsn) == "" {
+		return false, nil
+	}
+	driver, dialect, cleanDSN := query.ParseDSN(dsn)
+	db, err := sql.Open(driver, cleanDSN)
+	if err != nil {
+		return false, err
+	}
+	defer db.Close()
+
+	tableName := "dbo.flow_api_token_state"
+	switch strings.ToLower(dialect) {
+	case "sqlite", "mysql":
+		tableName = "flow_api_token_state"
+	}
+	p1, p2, p3 := "?", "?", "?"
+	switch strings.ToLower(dialect) {
+	case "sqlserver":
+		p1, p2, p3 = "@p1", "@p2", "@p3"
+	case "postgres":
+		p1, p2, p3 = "$1", "$2", "$3"
+	case "oracle":
+		p1, p2, p3 = ":1", ":2", ":3"
+	}
+	queryText := fmt.Sprintf(
+		"SELECT 1 FROM %s WHERE jti = %s AND token_kind = %s AND expires_at >= %s",
+		tableName, p1, p2, p3,
+	)
+	cutoff := time.Now().UTC().Add(-time.Duration(jwtClockSkewLeewaySeconds) * time.Second)
+	var marker int
+	err = db.QueryRowContext(ctx, queryText, jti, "jwt_revoke", cutoff).Scan(&marker)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	if err != nil {
+		if isMissingTokenStateTableErr(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
 }
 
 func VerifyPassword(hash, password string) bool {
