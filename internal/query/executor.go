@@ -65,6 +65,39 @@ func normalizeKerberosConfig(cfg *msdsn.Config) {
 	if strings.TrimSpace(cfg.Parameters["krb5-configfile"]) == "" {
 		cfg.Parameters["krb5-configfile"] = strings.TrimSpace(os.Getenv("KRB5_CONFIG"))
 	}
+	if cfg.Parameters["krb5-keytabfile"] != "" && strings.TrimSpace(cfg.User) == "" {
+		if principal := resolveKerberosPrincipalUser(); principal != "" {
+			cfg.User = principal
+		} else if cfg.Parameters["krb5-credcachefile"] != "" {
+			// go-mssqldb requires User when krb5-keytabfile is set; fall back to the
+			// credential cache when no keytab principal user is configured.
+			delete(cfg.Parameters, "krb5-keytabfile")
+		}
+	}
+}
+
+func resolveKerberosPrincipalUser() string {
+	for _, candidate := range []string{
+		os.Getenv("KRB5_PRINCIPAL"),
+		os.Getenv("AD_USER"),
+		os.Getenv("FLOW_WINDOWS_USER"),
+		os.Getenv("HOST_USERNAME"),
+	} {
+		v := strings.TrimSpace(candidate)
+		if v == "" {
+			continue
+		}
+		if slashIdx := strings.LastIndexAny(v, `\/`); slashIdx >= 0 {
+			v = strings.TrimSpace(v[slashIdx+1:])
+		}
+		if atIdx := strings.IndexByte(v, '@'); atIdx > 0 {
+			v = strings.TrimSpace(v[:atIdx])
+		}
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 type Column struct {

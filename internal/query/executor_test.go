@@ -113,6 +113,7 @@ func TestNormalizeKerberosConfig(t *testing.T) {
 	t.Setenv("KRB5CCNAME", "FILE:/krb5cache/krb5cc_1000")
 	t.Setenv("KRB5_KTNAME", "FILE:/etc/krb5.keytab")
 	t.Setenv("AD_REALM", "EXAMPLE.COM")
+	t.Setenv("AD_USER", `EXAMPLE\svc_flow_insights`)
 	t.Setenv("KRB5_CONFIG", "/etc/krb5.conf")
 	cfg := msdsn.Config{Parameters: make(map[string]string)}
 	normalizeKerberosConfig(&cfg)
@@ -121,6 +122,23 @@ func TestNormalizeKerberosConfig(t *testing.T) {
 	}
 	if cfg.Parameters["krb5-keytabfile"] != "/etc/krb5.keytab" {
 		t.Fatalf("keytab = %q", cfg.Parameters["krb5-keytabfile"])
+	}
+	if cfg.User != "svc_flow_insights" {
+		t.Fatalf("user = %q, want svc_flow_insights", cfg.User)
+	}
+
+	// When no principal user env var is set and ccache is present, omit krb5-keytabfile so ccache is used
+	t.Setenv("KRB5_PRINCIPAL", "")
+	t.Setenv("AD_USER", "")
+	t.Setenv("FLOW_WINDOWS_USER", "")
+	t.Setenv("HOST_USERNAME", "")
+	cfgCcacheOnly := msdsn.Config{Parameters: make(map[string]string)}
+	normalizeKerberosConfig(&cfgCcacheOnly)
+	if cfgCcacheOnly.Parameters["krb5-credcachefile"] != "/krb5cache/krb5cc_1000" {
+		t.Fatalf("ccache = %q", cfgCcacheOnly.Parameters["krb5-credcachefile"])
+	}
+	if cfgCcacheOnly.Parameters["krb5-keytabfile"] != "" {
+		t.Fatalf("expected krb5-keytabfile to be cleared without user, got %q", cfgCcacheOnly.Parameters["krb5-keytabfile"])
 	}
 	normalizeKerberosConfig(nil)
 }
