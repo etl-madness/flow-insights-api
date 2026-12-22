@@ -8,10 +8,12 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
 	"github.com/etl-madness/flow-insights-api/internal/query"
+	"github.com/etl-madness/flow-insights-api/internal/tableconfig"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -176,7 +178,7 @@ func audienceMatches(raw any, expected string) bool {
 	}
 }
 
-func isMissingTokenStateTableErr(err error) bool {
+func isTokenStateUnavailableErr(err error) bool {
 	if err == nil {
 		return false
 	}
@@ -185,11 +187,14 @@ func isMissingTokenStateTableErr(err error) bool {
 		strings.Contains(msg, "invalid object name") ||
 		strings.Contains(msg, "does not exist") ||
 		strings.Contains(msg, "doesn't exist") ||
-		strings.Contains(msg, "ora-00942")
+		strings.Contains(msg, "ora-00942") ||
+		strings.Contains(msg, "permission was denied") ||
+		strings.Contains(msg, "permission denied")
 }
 
 // IsTokenRevoked checks whether the given JWT jti has been revoked in FlowAPI's
-// shared flow_api_token_state table. Gracefully returns false if the table does not exist.
+// shared flow_api_token_state table. Gracefully returns false if the table is missing
+// or inaccessible (logging a warning), matching FlowAPI's token_store.go behavior.
 func IsTokenRevoked(ctx context.Context, dsn, jti string) (bool, error) {
 	jti = strings.TrimSpace(jti)
 	if jti == "" || strings.TrimSpace(dsn) == "" {
@@ -202,11 +207,7 @@ func IsTokenRevoked(ctx context.Context, dsn, jti string) (bool, error) {
 	}
 	defer db.Close()
 
-	tableName := "dbo.flow_api_token_state"
-	switch strings.ToLower(dialect) {
-	case "sqlite", "mysql":
-		tableName = "flow_api_token_state"
-	}
+	tableName := qualifySharedTable(dialect, "flow_api_token_state")
 	p1, p2, p3 := "?", "?", "?"
 	switch strings.ToLower(dialect) {
 	case "sqlserver":
@@ -227,12 +228,27 @@ func IsTokenRevoked(ctx context.Context, dsn, jti string) (bool, error) {
 		return false, nil
 	}
 	if err != nil {
-		if isMissingTokenStateTableErr(err) {
+		if isTokenStateUnavailableErr(err) {
+			log.Printf("[flow-insights-api] WARNING: token revocation table %q unavailable (%v); skipping revocation check", tableName, err)
 			return false, nil
 		}
+		log.Printf("[flow-insights-api] ERROR: token revocation query failed on %q: %v", tableName, err)
 		return false, err
 	}
 	return true, nil
+}
+
+func qualifySharedTable(dialect, baseName string) string {
+	switch strings.ToLower(dialect) {
+	case "sqlite", "mysql":
+		return baseName
+	default:
+		schema := strings.TrimSpace(tableconfig.Active.Schema)
+		if schema == "" {
+			schema = "dbo"
+		}
+		return schema + "." + baseName
+	}
 }
 
 func VerifyPassword(hash, password string) bool {
