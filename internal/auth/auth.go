@@ -268,11 +268,7 @@ func AuthenticateBasic(ctx context.Context, dsn, username, password string) (boo
 
 	var storedHash string
 	var isActive bool
-	tableName := "dbo.flow_api_users"
-	switch strings.ToLower(dialect) {
-	case "sqlite", "mysql":
-		tableName = "flow_api_users"
-	}
+	tableName := qualifySharedTable(dialect, "flow_api_users")
 	placeholder := "?"
 	switch strings.ToLower(dialect) {
 	case "sqlserver":
@@ -315,11 +311,7 @@ func ResolveFlowAPIPermission(ctx context.Context, dsn string, identities []stri
 	}
 	defer db.Close()
 
-	tableName := "dbo.flow_api_users"
-	switch strings.ToLower(dialect) {
-	case "sqlite", "mysql":
-		tableName = "flow_api_users"
-	}
+	tableName := qualifySharedTable(dialect, "flow_api_users")
 	placeholder := "?"
 	switch strings.ToLower(dialect) {
 	case "sqlserver":
