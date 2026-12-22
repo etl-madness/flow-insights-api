@@ -243,9 +243,20 @@ services:
 
 ## 8. End-to-End Verification (`curl`)
 
+Set your TLS/mTLS certificate paths (omit `--cert` and `--key` if client certificates are not required):
+
+```sh
+CA_CERT="/etc/flow-ui/tls/enterprise-ca.crt"
+CLIENT_CERT="/etc/flow-ui/tls/flow-ui-client.crt"
+CLIENT_KEY="/etc/flow-ui/tls/flow-ui-client.key"
+FLOW_API_URL="https://api.example.com:8080"
+FLOW_INSIGHTS_URL="https://insights.example.com:8081"
+```
+
 1. **Acquire a Bearer JWT from `flow-api`:**
    ```sh
-   TOKEN=$(curl -fsS -X POST http://localhost:8080/api/v1/auth/login \
+   TOKEN=$(curl -fsS --cacert "$CA_CERT" --cert "$CLIENT_CERT" --key "$CLIENT_KEY" \
+     -X POST "${FLOW_API_URL}/api/v1/auth/login" \
      -H "Content-Type: application/json" \
      -d '{"username":"admin","password":"YourPassword","provider":"local"}' \
      | jq -r '.token')
@@ -253,32 +264,38 @@ services:
 
 2. **Verify identity on `flow-api`:**
    ```sh
-   curl -fsS http://localhost:8080/api/v1/auth/me \
+   curl -fsS --cacert "$CA_CERT" --cert "$CLIENT_CERT" --key "$CLIENT_KEY" \
+     "${FLOW_API_URL}/api/v1/auth/me" \
      -H "Authorization: Bearer $TOKEN"
    ```
 
 3. **Verify the same token on `flow-insights-api`:**
    ```sh
-   curl -fsS http://localhost:8081/api/v1/auth/me \
+   curl -fsS --cacert "$CA_CERT" --cert "$CLIENT_CERT" --key "$CLIENT_KEY" \
+     "${FLOW_INSIGHTS_URL}/api/v1/auth/me" \
      -H "Authorization: Bearer $TOKEN"
 
-   curl -fsS http://localhost:8081/api/v1/dashboards \
+   curl -fsS --cacert "$CA_CERT" --cert "$CLIENT_CERT" --key "$CLIENT_KEY" \
+     "${FLOW_INSIGHTS_URL}/api/v1/dashboards" \
      -H "Authorization: Bearer $TOKEN"
    ```
 
 4. **Test token refresh:**
    ```sh
-   NEW_TOKEN=$(curl -fsS -X POST http://localhost:8080/api/v1/auth/refresh \
+   NEW_TOKEN=$(curl -fsS --cacert "$CA_CERT" --cert "$CLIENT_CERT" --key "$CLIENT_KEY" \
+     -X POST "${FLOW_API_URL}/api/v1/auth/refresh" \
      -H "Authorization: Bearer $TOKEN" | jq -r '.token')
    ```
 
 5. **Verify cross-service logout revocation:**
    ```sh
-   curl -fsS -X POST http://localhost:8080/api/v1/auth/logout \
+   curl -fsS --cacert "$CA_CERT" --cert "$CLIENT_CERT" --key "$CLIENT_KEY" \
+     -X POST "${FLOW_API_URL}/api/v1/auth/logout" \
      -H "Authorization: Bearer $NEW_TOKEN"
 
    # Must return 401 Unauthorized on flow-insights-api as well:
-   curl -i http://localhost:8081/api/v1/dashboards \
+   curl -i --cacert "$CA_CERT" --cert "$CLIENT_CERT" --key "$CLIENT_KEY" \
+     "${FLOW_INSIGHTS_URL}/api/v1/dashboards" \
      -H "Authorization: Bearer $NEW_TOKEN"
    ```
 

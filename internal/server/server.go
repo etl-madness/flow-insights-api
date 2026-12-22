@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"strings"
@@ -238,6 +239,7 @@ func (s *Server) authenticateBearer(r *http.Request, token string) (auth.Princip
 	if claims.JTI != "" {
 		revoked, revErr := auth.IsTokenRevoked(r.Context(), s.cfg.DSN, claims.JTI)
 		if revErr != nil {
+			log.Printf("[flow-insights-api] bearer revocation check failed for %q: %v", claims.Subject, revErr)
 			return auth.Principal{}, http.StatusUnauthorized, "authorization_lookup_failed", "unable to verify token revocation status"
 		}
 		if revoked {
@@ -247,6 +249,7 @@ func (s *Server) authenticateBearer(r *http.Request, token string) (auth.Princip
 	identities := append([]string{claims.Subject}, claims.Groups...)
 	permission, found, err := auth.ResolveFlowAPIPermission(r.Context(), s.cfg.DSN, identities)
 	if err != nil {
+		log.Printf("[flow-insights-api] bearer permission lookup failed for %q: %v", claims.Subject, err)
 		return auth.Principal{}, http.StatusUnauthorized, "authorization_lookup_failed", "unable to resolve reporting authorization"
 	}
 	if !found {
