@@ -245,8 +245,11 @@ func qualifySharedTable(dialect, baseName string) string {
 	default:
 		schema := strings.TrimSpace(tableconfig.Active.Schema)
 		if schema == "" {
+
 			schema = "dbo"
 		}
+		log.Printf("[flow-insights-api] qualifySharedTable: %s.%s", schema, baseName)
+
 		return schema + "." + baseName
 	}
 }
